@@ -32,7 +32,10 @@ struct CameraConfig {
     double fov_adjustment;
     double horizon_adjustment;
 
-    auto operator<=>(const CameraConfig&) const = default;
+    bool operator==(const CameraConfig& rhs) const
+    {
+        return extent == rhs.extent && crop == rhs.crop && angle_adjustment == rhs.angle_adjustment && fov_adjustment == rhs.fov_adjustment && horizon_adjustment == rhs.horizon_adjustment;
+    }
 
     constexpr int& x() { return extent.x; }
     constexpr int& y() { return extent.y; }
@@ -78,7 +81,7 @@ struct Config {
             return false;
         }
         auto cams = toml::table {};
-        for (const auto& [i, cam_opt] : std::views::enumerate(cameras)) {
+        for (const auto& [i, cam_opt] : enumerate(cameras)) {
             if (cam_opt.has_value()) {
                 const auto cam = *cam_opt;
                 const auto data = toml::table {

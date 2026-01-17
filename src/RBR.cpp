@@ -338,7 +338,7 @@ namespace rbr {
 
         g::is_rendering = true;
 
-        for (const auto& [i, c] : std::views::enumerate(g::cfg.cameras)) {
+        for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
             if (!c.has_value()) {
                 continue;
             }

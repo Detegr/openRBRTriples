@@ -124,7 +124,7 @@ void openRBRTriples::DrawFrontEndPage()
     game->SetMenuColor(IRBRGame::EMenuColors::MENU_TEXT);
 
     if (!isLicenseMenu) {
-        for (const auto& [i, txt] : std::views::enumerate(entries[g::menu->entry_idx].long_text)) {
+        for (const auto& [i, txt] : enumerate(entries[g::menu->entry_idx].long_text)) {
             game->WriteText(65.0f, endOfItems + ((i + 1) * g::menu->row_height()), txt.c_str());
         }
     }

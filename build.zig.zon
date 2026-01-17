@@ -1,0 +1,20 @@
+.{
+    .name = .openRBRTriples,
+    .version = "0.0.0", // This is not a Zig package
+    .paths = .{"src"},
+    .dependencies = .{
+        .compile_commands = .{
+            .url = "https://github.com/the-argus/zig-compile-commands/archive/70fb439897e12cae896c071717d7c9c382918689.tar.gz",
+            .hash = "zig_compile_commands-0.0.1-OZg5-ULBAABTh3NXO3WXoSUX1474ez0EouuoT2yDANhz",
+        },
+        .minhook = .{
+            .url = "https://codeberg.org/openRBRPlugins/minhook/archive/master.tar.gz",
+            .hash = "minhook-1.3.4-MP301TB1AQAT9qTEXmnvj_mZgxFNFNbzriEMsi_-NEij",
+        },
+        .dxvk = .{
+            .url = "https://codeberg.org/openRBRPlugins/dxvk/archive/build-with-zig.tar.gz",
+            .hash = "dxvk-2.4.1-DMArscNjVwDdyjnZrR7GU3yNyNsi7zoYhufi9aa8ESYx",
+        },
+    },
+    .fingerprint = 0xa7f5481bb6788225,
+}
