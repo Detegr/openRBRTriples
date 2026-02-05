@@ -1,0 +1,9 @@
+image: nixos/unstable
+environment:
+  NIX_CONFIG: "experimental-features = nix-command flakes"
+tasks:
+  - build: |
+      cd openRBRTriples
+      nix develop --command zig build --release=fast
+artifacts:
+  - openRBRTriples/zig-out/bin/openRBRTriples.dll
