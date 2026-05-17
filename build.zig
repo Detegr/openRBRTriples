@@ -22,31 +22,29 @@ pub fn build(b: *std.Build) void {
 
     const minhook = b.dependency("minhook", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = .ReleaseFast,
     }).module("minhook");
 
     const dxvk = b.dependency("dxvk", .{
         .target = target,
         .optimize = optimize,
     });
+    const d3d9 = dxvk.artifact("d3d9");
 
-    const dll = b.addLibrary(.{
-        .name = "openRBRTriples",
-        .linkage = .dynamic,
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-        }),
+    var mod =  b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+        .sanitize_c = .off,
     });
 
-    dll.root_module.addImport("minhook", minhook);
+    mod.addImport("minhook", minhook);
     for (minhook.include_dirs.items) |dir| {
-        dll.addIncludePath(dir.path);
+        mod.addIncludePath(dir.path);
     }
 
-    dll.linkLibC();
-    dll.linkLibCpp();
-    dll.addCSourceFiles(.{ .files = &.{
+    mod.addCSourceFiles(.{ .files = &.{
         "src/API.cpp",
         "src/Dx.cpp",
         "src/Globals.cpp",
@@ -67,9 +65,15 @@ pub fn build(b: *std.Build) void {
         "--std=c++23",
     } });
 
-    dll.addIncludePath(.{ .cwd_relative = "thirdparty" });
-    dll.addIncludePath(.{ .cwd_relative = "thirdparty/glm" });
-    dll.addIncludePath(.{ .cwd_relative = "thirdparty/imgui-1.91.5" });
+    mod.addIncludePath(.{ .cwd_relative = "thirdparty" });
+    mod.addIncludePath(.{ .cwd_relative = "thirdparty/glm" });
+    mod.addIncludePath(.{ .cwd_relative = "thirdparty/imgui-1.91.5" });
+
+    const dll = b.addLibrary(.{
+        .name = "openRBRTriples",
+        .linkage = .dynamic,
+        .root_module = mod,
+    });
 
     const versionHeader = b.addConfigHeader(
         .{
@@ -87,15 +91,25 @@ pub fn build(b: *std.Build) void {
         OPENRBRTriples_VERSION,
     );
 
-    dll.addConfigHeader(versionHeader);
-    dll.addWin32ResourceFile(.{ .file = resourceFile.getOutput() });
-    dll.linkLibrary(dxvk.artifact("d3d9"));
+    mod.addConfigHeader(versionHeader);
+    mod.addWin32ResourceFile(.{ .file = resourceFile.getOutputFile() });
+    mod.linkLibrary(d3d9);
 
-    dll.linkSystemLibrary("d3d9");
-    dll.linkSystemLibrary("dwmapi");
-    dll.linkSystemLibrary("gdi32");
+    //mod.linkSystemLibrary("d3d9", .{});
+    mod.linkSystemLibrary("dwmapi", .{});
+    mod.linkSystemLibrary("gdi32", .{});
 
-    b.installArtifact(dll);
+    b.getInstallStep().dependOn(&b.addInstallArtifact(dll, .{
+        .dest_dir = .{ .override = .{ .custom = "Plugins" } },
+        .implib_dir = .disabled,
+        .pdb_dir = .{ .override = .{ .custom = "Plugins" } },
+    }).step);
+
+    b.getInstallStep().dependOn(&b.addInstallArtifact(d3d9, .{
+        .dest_dir = .{ .override = .{ .custom = "." } },
+        .h_dir = .disabled,
+        .implib_dir = .disabled,
+    }).step);
 
     // For compile_commands.json
     var targets: std.ArrayListUnmanaged(*std.Build.Step.Compile) = .empty;

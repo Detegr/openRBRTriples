@@ -38,6 +38,8 @@ struct Hook {
     Hook(const Hook&) = delete;
     Hook(Hook&& rhs)
     {
+        if (src)
+            MH_RemoveHook(reinterpret_cast<void*>(src));
         call = rhs.call;
         src = rhs.src;
         rhs.call = nullptr;
@@ -46,6 +48,9 @@ struct Hook {
     Hook& operator=(const Hook&) = delete;
     Hook& operator=(Hook&& rhs) noexcept
     {
+        if (src)
+            MH_RemoveHook(reinterpret_cast<void*>(src));
+
         call = rhs.call;
         src = rhs.src;
         rhs.call = nullptr;

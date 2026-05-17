@@ -1,11 +1,11 @@
-RBRDIR = I:\\RBR2
+RBRDIR = I:\\RBR
 VSEXE  = C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\devenv.exe
 
 release: compile_commands.json
-	@zig build --release=fast --prefix $(RBRDIR) --prefix-exe-dir Plugins --prefix-lib-dir Plugins
+	@zig build --release=fast --prefix $(RBRDIR)
 
 debug: compile_commands.json
-	@zig build --prefix $(RBRDIR) --prefix-exe-dir Plugins --prefix-lib-dir Plugins
+	@zig build --prefix $(RBRDIR)
 
 debugger:
 	@start "" debug.bat "$(VSEXE)" "$(RBRDIR)"

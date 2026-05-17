@@ -44,10 +44,6 @@ openRBRTriples::openRBRTriples(IRBRGame* g)
     }
 }
 
-openRBRTriples::~openRBRTriples()
-{
-}
-
 void openRBRTriples::HandleFrontEndEvents(char txtKeyboard, bool bUp, bool bDown, bool bLeft, bool bRight, bool bSelect)
 {
     if (bSelect) {

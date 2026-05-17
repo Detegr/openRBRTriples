@@ -1,2 +1,0 @@
-LIBRARY openRBRTriples
-    EXPORTS RBR_CreatePlugin
