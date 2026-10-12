@@ -18,6 +18,10 @@ namespace g {
     static uint32_t current_stage_id;
     static uint32_t current_camera_id;
     static bool is_rendering;
+
+    // Pointer to the HedgeHog3D culling function
+    using CullFn = void(__stdcall*)(void* vismgr, uint32_t slot);
+    static CullFn cull = nullptr;
 }
 
 namespace rbr {
@@ -58,6 +62,8 @@ namespace rbr {
     static uintptr_t WNDPROC_ADDR = get_address(0x447AB0);
     static uintptr_t RENDER_FUNCTION_ADDR = get_address(0x47E1E0);
     static uintptr_t CAR_INFO_ADDR = get_address(0x165FC68);
+    static uintptr_t HEDGEHOG_CULL_FUNCTION_ADDR = 0x10062dd0;
+    static uintptr_t HEDGEHOG_RENDER_ADDR = 0x100674e0;
     static uintptr_t* GAME_MODE_EXT_2_PTR = reinterpret_cast<uintptr_t*>(get_address(0x007EA678));
 
     using ChangeCameraFn = void(__thiscall*)(void* p, int cameraType, uint32_t a);
@@ -210,51 +216,21 @@ namespace rbr {
             }
         }
 
-        const auto mode = rbr::get_game_mode();
-        // On BTB stages the FoV does not matter as the object culling effect is not in use
-        // Also there's no bad weather on BTB stages so we don't need the wiper fix either
-        if (!is_on_btb_stage()) {
-            // Apply larger FoV for rendering in order to prevent objects from disappearing
-            // from the peripheral view. As we're using a separate projection matrix, this has no effect
-            // on the actual projection, just for the RBR rendering optimization logic that starts culling
-            // objects that are not visible.
-            const auto camera_post_prepare_this = reinterpret_cast<void*>(p + 0x70);
-            const auto camera_fov_this = *reinterpret_cast<void**>(p + 0xcf4);
-
-            // 2.4 seems to work very well with all kinds of FoVs for some reason
-            // It really like a sweet spot with the least amount of objects popping out
-            // We can't go 3 times the normal FoV because RBR does not like very wide FoVs.
-            // With very wide FoVs the objects start to disappear the same way as they do with a small FoV.
-            *current_fov_ptr = glm::degrees(2.4f);
-            post_prepare_camera(camera_post_prepare_this, 0.0);
-
-            // Fix wiper animation
-            // The function at 0x10067254 must not be called when patching the FoV
-            // for the wiper animation to run correctly.
-            // Therefore, nop (0x90) out the call at 0x10067254 when calling `apply_camera_fov` and
-            // restore it back to correctly call it in g::hooks::render
-            static uint8_t* wiper_anim_loc;
-            static uint8_t orig_bytes[5];
-
-            if (!wiper_anim_loc) {
-                wiper_anim_loc = reinterpret_cast<uint8_t*>(rbr::get_hedgehog_address(0x10067254));
-                memcpy(orig_bytes, wiper_anim_loc, 5);
-            }
-
-            for (int i = 0; i < 5; ++i) {
-                write_byte(wiper_anim_loc + i, 0x90);
-            }
-
-            apply_camera_fov(camera_fov_this, 0.0);
-
-            for (int i = 0; i < 5; ++i) {
-                write_byte(wiper_anim_loc + i, orig_bytes[i]);
-            }
-
-            *current_fov_ptr = original_fov_ptr_value;
-        }
-
         return original_fov_ptr;
+    }
+
+    static void write_bytes(uint8_t* address, uint8_t* data, int length)
+    {
+        DWORD oldProtect;
+
+        // Change memory protection to allow writing
+        if (VirtualProtect(address, length, PAGE_EXECUTE_READWRITE, &oldProtect)) {
+            std::memcpy(address, data, length);
+            // Restore the original protection
+            VirtualProtect(address, length, oldProtect, &oldProtect);
+        } else {
+            std::cerr << "Failed to change memory protection." << std::endl;
+        }
     }
 
     static bool init_or_update_game_data(uintptr_t ptr)
@@ -267,6 +243,23 @@ namespace rbr {
             const auto xmin = (*std::min_element(valid_cameras.cbegin(), valid_cameras.cend(), [](const auto& a, const auto& b) { return a->x() < b->x(); }))->x();
             SetWindowPos(g::main_window, HWND_TOP, xmin, 0, params.BackBufferWidth, params.BackBufferHeight, SWP_NOREPOSITION | SWP_FRAMECHANGED);
             window_resized = true;
+        }
+
+        if (!g::cull) {
+            g::cull = reinterpret_cast<g::CullFn>(get_hedgehog_address(HEDGEHOG_CULL_FUNCTION_ADDR));
+        }
+
+        if (!g::hooks::hedgehog_render.call) {
+            g::hooks::hedgehog_render = Hook(*reinterpret_cast<decltype(hedgehog_render)*>(get_hedgehog_address(HEDGEHOG_RENDER_ADDR)), hedgehog_render);
+        }
+
+        static bool fenceFixApplied = false;
+        if (!fenceFixApplied) {
+            // Apply (at most once) a patch that makes a point-in-frustum check that makes fences
+            // not disppear at high FoVs.
+            uint8_t patched_bytes[] { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC2, 0x08, 0x00 };
+            write_bytes((uint8_t*)get_address(0x4bf9d0), patched_bytes, sizeof(patched_bytes));
+            fenceFixApplied = true;
         }
 
         auto game_mode = *reinterpret_cast<GameMode*>(ptr + 0x728);
@@ -325,6 +318,55 @@ namespace rbr {
         return Config::insert_or_update_horizon_adjustment(*g::car_id_ptr, *g::camera_type_ptr, g::cfg.horizon_adjustment.value());
     }
 
+    static void cull_current_screen(void* p)
+    {
+        if (!g::cull)
+            return;
+
+        uint8_t* w = reinterpret_cast<uint8_t*>(p);
+
+        if (*(w + 0x3c8) == 0)
+            return; // culling disabled
+        void* vismgr = *reinterpret_cast<void**>(w + 0x3a0);
+        if (!vismgr)
+            return;
+
+        uint32_t cam_idx = *reinterpret_cast<uint32_t*>(w + 0x160);
+        if (cam_idx < 2)
+            cam_idx = 1;
+        auto* cam = (*reinterpret_cast<uint8_t***>(w + 0x178))[cam_idx];
+
+        const glm::mat4 m = g::projection_matrix[g::current_render_target.value_or(RenderTarget::Primary)] * dx::get_rotation_matrix();
+
+        struct Plane {
+            float a, b, c, d;
+        };
+        const auto plane_from_row = [](const glm::mat4& M, int row, float sign) {
+            return Plane {
+                M[0][3] + sign * M[0][row],
+                M[1][3] + sign * M[1][row],
+                M[2][3] + sign * M[2][row],
+                M[3][3] + sign * M[3][row],
+            };
+        };
+
+        const Plane off { 0, 0, 0, 1 };
+        *reinterpret_cast<Plane*>(cam + 0x188) = plane_from_row(m, 0, 1.0f); // left
+        *reinterpret_cast<Plane*>(cam + 0x198) = plane_from_row(m, 0, -1.0f); // right
+        *reinterpret_cast<Plane*>(cam + 0x1a8) = plane_from_row(m, 1, -1.0f); // top
+        *reinterpret_cast<Plane*>(cam + 0x1b8) = plane_from_row(m, 1, 1.0f); // bottom
+        *reinterpret_cast<Plane*>(cam + 0x1c8) = off; // far
+        *reinterpret_cast<Plane*>(cam + 0x1d8) = Plane { m[0][2], m[1][2], m[2][2], m[3][2] }; // near
+
+        using CamSlot6Fn = void(__thiscall*)(void* cam);
+        (*reinterpret_cast<CamSlot6Fn**>(cam))[6](cam); // convert planes to world space
+
+        // 3. Copy count + 6 planes to the visibility manager, then cull
+        std::memcpy(*reinterpret_cast<void**>(vismgr), cam + 0x1e8, 100);
+
+        g::cull(vismgr, 0);
+    }
+
     // RBR 3D scene draw function is rerouted here
     void __fastcall render(void* p)
     {
@@ -356,6 +398,13 @@ namespace rbr {
         render_target_to_skip = (render_target_to_skip == RenderTarget::Right) ? RenderTarget::Left : RenderTarget::Right;
         dx::set_render_target(RenderTarget::Primary, false);
         g::is_rendering = false;
+    }
+
+    void __fastcall hedgehog_render(void* world, void* edx)
+    {
+        (void)edx;
+        cull_current_screen(world);
+        g::hooks::hedgehog_render.call(world, edx);
     }
 }
 

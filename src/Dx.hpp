@@ -6,6 +6,7 @@
 
 namespace dx {
     void set_render_target(RenderTarget tgt, bool clear = true);
+    M4 get_rotation_matrix();
 
     // Hooked functions
     HRESULT __stdcall CreateVertexShader(IDirect3DDevice9* This, const DWORD* pFunction, IDirect3DVertexShader9** ppShader);

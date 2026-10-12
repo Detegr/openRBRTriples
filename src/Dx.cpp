@@ -124,7 +124,7 @@ namespace dx {
         return ret;
     }
 
-    static M4 get_rotation_matrix()
+    M4 get_rotation_matrix()
     {
         float angle = 0.0;
         auto main_menu_camera_tweak = glm::identity<M4>();

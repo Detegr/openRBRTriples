@@ -77,6 +77,9 @@ namespace g {
 
         // RBR functions
         extern Hook<decltype(&rbr::render)> render;
+
+        // HedgeHog functions
+        extern Hook<decltype(&rbr::hedgehog_render)> hedgehog_render;
     }
 
     extern struct nk_context* nk_context;

@@ -21,9 +21,11 @@ namespace rbr {
     };
 
     uintptr_t get_address(uintptr_t target);
+    uintptr_t get_hedgehog_address(uintptr_t);
+
     uintptr_t get_wndproc_addr();
     uintptr_t get_render_function_addr();
-    uintptr_t get_hedgehog_address(uintptr_t);
+
     GameMode get_game_mode();
     bool is_on_btb_stage();
     bool is_loading_btb_stage();
@@ -36,7 +38,7 @@ namespace rbr {
 
     // Hookable functions
     void __fastcall render(void* p);
-    void set_camera_target(void* a, float* cam_pos, float* cam_target);
+    void __fastcall hedgehog_render(void* world, void* edx);
 }
 
 namespace rbr_rx {
