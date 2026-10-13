@@ -48,6 +48,7 @@ pub fn build(b: *std.Build) void {
         "src/API.cpp",
         "src/Dx.cpp",
         "src/Globals.cpp",
+        "src/HedgeHog.cpp",
         "src/Menu.cpp",
         "src/RBR.cpp",
         "src/RenderTarget.cpp",

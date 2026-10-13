@@ -1,6 +1,7 @@
-#include "RBR.hpp"
 #include "Dx.hpp"
 #include "Globals.hpp"
+#include "HedgeHog.hpp"
+#include "RBR.hpp"
 #include "UI.hpp"
 #include "Util.hpp"
 
@@ -18,10 +19,6 @@ namespace g {
     static uint32_t current_stage_id;
     static uint32_t current_camera_id;
     static bool is_rendering;
-
-    // Pointer to the HedgeHog3D culling function
-    using CullFn = void(__stdcall*)(void* vismgr, uint32_t slot);
-    static CullFn cull = nullptr;
 }
 
 namespace rbr {
@@ -62,7 +59,6 @@ namespace rbr {
     static uintptr_t WNDPROC_ADDR = get_address(0x447AB0);
     static uintptr_t RENDER_FUNCTION_ADDR = get_address(0x47E1E0);
     static uintptr_t CAR_INFO_ADDR = get_address(0x165FC68);
-    static uintptr_t HEDGEHOG_CULL_FUNCTION_ADDR = 0x10062dd0;
     static uintptr_t HEDGEHOG_RENDER_ADDR = 0x100674e0;
     static uintptr_t* GAME_MODE_EXT_2_PTR = reinterpret_cast<uintptr_t*>(get_address(0x007EA678));
 
@@ -245,10 +241,6 @@ namespace rbr {
             window_resized = true;
         }
 
-        if (!g::cull) {
-            g::cull = reinterpret_cast<g::CullFn>(get_hedgehog_address(HEDGEHOG_CULL_FUNCTION_ADDR));
-        }
-
         if (!g::hooks::hedgehog_render.call) {
             g::hooks::hedgehog_render = Hook(*reinterpret_cast<decltype(hedgehog_render)*>(get_hedgehog_address(HEDGEHOG_RENDER_ADDR)), hedgehog_render);
         }
@@ -318,55 +310,6 @@ namespace rbr {
         return Config::insert_or_update_horizon_adjustment(*g::car_id_ptr, *g::camera_type_ptr, g::cfg.horizon_adjustment.value());
     }
 
-    static void cull_current_screen(void* p)
-    {
-        if (!g::cull)
-            return;
-
-        uint8_t* w = reinterpret_cast<uint8_t*>(p);
-
-        if (*(w + 0x3c8) == 0)
-            return; // culling disabled
-        void* vismgr = *reinterpret_cast<void**>(w + 0x3a0);
-        if (!vismgr)
-            return;
-
-        uint32_t cam_idx = *reinterpret_cast<uint32_t*>(w + 0x160);
-        if (cam_idx < 2)
-            cam_idx = 1;
-        auto* cam = (*reinterpret_cast<uint8_t***>(w + 0x178))[cam_idx];
-
-        const glm::mat4 m = g::projection_matrix[g::current_render_target.value_or(RenderTarget::Primary)] * dx::get_rotation_matrix();
-
-        struct Plane {
-            float a, b, c, d;
-        };
-        const auto plane_from_row = [](const glm::mat4& M, int row, float sign) {
-            return Plane {
-                M[0][3] + sign * M[0][row],
-                M[1][3] + sign * M[1][row],
-                M[2][3] + sign * M[2][row],
-                M[3][3] + sign * M[3][row],
-            };
-        };
-
-        const Plane off { 0, 0, 0, 1 };
-        *reinterpret_cast<Plane*>(cam + 0x188) = plane_from_row(m, 0, 1.0f); // left
-        *reinterpret_cast<Plane*>(cam + 0x198) = plane_from_row(m, 0, -1.0f); // right
-        *reinterpret_cast<Plane*>(cam + 0x1a8) = plane_from_row(m, 1, -1.0f); // top
-        *reinterpret_cast<Plane*>(cam + 0x1b8) = plane_from_row(m, 1, 1.0f); // bottom
-        *reinterpret_cast<Plane*>(cam + 0x1c8) = off; // far
-        *reinterpret_cast<Plane*>(cam + 0x1d8) = Plane { m[0][2], m[1][2], m[2][2], m[3][2] }; // near
-
-        using CamSlot6Fn = void(__thiscall*)(void* cam);
-        (*reinterpret_cast<CamSlot6Fn**>(cam))[6](cam); // convert planes to world space
-
-        // 3. Copy count + 6 planes to the visibility manager, then cull
-        std::memcpy(*reinterpret_cast<void**>(vismgr), cam + 0x1e8, 100);
-
-        g::cull(vismgr, 0);
-    }
-
     // RBR 3D scene draw function is rerouted here
     void __fastcall render(void* p)
     {
@@ -403,7 +346,7 @@ namespace rbr {
     void __fastcall hedgehog_render(void* world, void* edx)
     {
         (void)edx;
-        cull_current_screen(world);
+        hedgehog::cull_current_screen(world);
         g::hooks::hedgehog_render.call(world, edx);
     }
 }
