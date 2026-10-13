@@ -69,6 +69,7 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(.{ .cwd_relative = "thirdparty" });
     mod.addIncludePath(.{ .cwd_relative = "thirdparty/glm" });
     mod.addIncludePath(.{ .cwd_relative = "thirdparty/imgui-1.91.5" });
+    mod.addIncludePath(.{ .dependency = .{ .dependency = dxvk, .sub_path = "include" }});
 
     const dll = b.addLibrary(.{
         .name = "openRBRTriples",
@@ -115,5 +116,6 @@ pub fn build(b: *std.Build) void {
     // For compile_commands.json
     var targets: std.ArrayListUnmanaged(*std.Build.Step.Compile) = .empty;
     targets.append(b.allocator, dll) catch @panic("OOM");
-    _ = zcc.createStep(b, "cdb", targets.toOwnedSlice(b.allocator) catch @panic("OOM"));
+    var cdb_step = zcc.createStep(b, "cdb", targets.toOwnedSlice(b.allocator) catch @panic("OOM"));
+    cdb_step.dependOn(&d3d9.step);
 }

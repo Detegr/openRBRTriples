@@ -323,20 +323,27 @@ namespace rbr {
 
         g::is_rendering = true;
 
-        for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
-            if (!c.has_value()) {
-                continue;
-            }
-
-            if (g::cfg.side_monitors_half_hz && i == render_target_to_skip) {
-                if (!g::cfg.side_monitors_half_hz_btb_only || (g::cfg.side_monitors_half_hz_btb_only && rbr::is_on_btb_stage())) {
+        if (g::cfg.multiview_rendering) {
+            g::d3d_dxvk->EnableMultiView(true);
+            dx::set_render_target(RenderTarget::Primary, true);
+            g::hooks::render.call(p);
+            g::d3d_dxvk->EnableMultiView(false);
+        } else {
+            for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
+                if (!c.has_value()) {
                     continue;
                 }
-            }
 
-            dx::set_render_target(static_cast<RenderTarget>(i));
-            g::hooks::render.call(p);
-        };
+                if (g::cfg.side_monitors_half_hz && i == render_target_to_skip) {
+                    if (!g::cfg.side_monitors_half_hz_btb_only || (g::cfg.side_monitors_half_hz_btb_only && rbr::is_on_btb_stage())) {
+                        continue;
+                    }
+                }
+
+                dx::set_render_target(static_cast<RenderTarget>(i));
+                g::hooks::render.call(p);
+            };
+        }
 
         render_target_to_skip = (render_target_to_skip == RenderTarget::Right) ? RenderTarget::Left : RenderTarget::Right;
         dx::set_render_target(RenderTarget::Primary, false);
@@ -346,7 +353,11 @@ namespace rbr {
     void __fastcall hedgehog_render(void* world, void* edx)
     {
         (void)edx;
-        hedgehog::cull_current_screen(world);
+        if (g::cfg.multiview_rendering) {
+            hedgehog::cull_all_screens(world);
+        } else {
+            hedgehog::cull_current_screen(world);
+        }
         g::hooks::hedgehog_render.call(world, edx);
     }
 }

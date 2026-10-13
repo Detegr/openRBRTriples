@@ -54,6 +54,7 @@ struct Config {
     bool side_monitors_half_hz = true;
     bool side_monitors_half_hz_btb_only = true;
     std::optional<float> horizon_adjustment = std::nullopt;
+    bool multiview_rendering = true;
 
     Config& operator=(const Config& rhs)
     {
@@ -63,6 +64,7 @@ struct Config {
         aa_center_screen_only = rhs.aa_center_screen_only;
         side_monitors_half_hz = rhs.side_monitors_half_hz;
         side_monitors_half_hz_btb_only = rhs.side_monitors_half_hz_btb_only;
+        multiview_rendering = rhs.multiview_rendering;
         return *this;
     }
 
@@ -71,7 +73,8 @@ struct Config {
         return cameras == rhs.cameras
             && aa_center_screen_only == rhs.aa_center_screen_only
             && side_monitors_half_hz == rhs.side_monitors_half_hz
-            && side_monitors_half_hz_btb_only == rhs.side_monitors_half_hz_btb_only;
+            && side_monitors_half_hz_btb_only == rhs.side_monitors_half_hz_btb_only
+            && multiview_rendering == rhs.multiview_rendering;
     }
 
     bool write(const std::filesystem::path& path) const
@@ -107,6 +110,7 @@ struct Config {
             { "anti_alias_center_screen_only", aa_center_screen_only },
             { "side_monitors_half_hz", side_monitors_half_hz },
             { "side_monitors_half_hz_btb_only", side_monitors_half_hz_btb_only },
+            { "multiview_rendering", multiview_rendering },
             { "screen", cams },
         };
 
@@ -195,6 +199,7 @@ struct Config {
         cfg.aa_center_screen_only = parsed["anti_alias_center_screen_only"].value_or(true);
         cfg.side_monitors_half_hz = parsed["side_monitors_half_hz"].value_or(true);
         cfg.side_monitors_half_hz_btb_only = parsed["side_monitors_half_hz_btb_only"].value_or(true);
+        cfg.multiview_rendering = parsed["multiview_rendering"].value_or(true);
 
         if (cfg.cameras.empty()) {
             cfg.cameras.emplace_back(CameraConfig {

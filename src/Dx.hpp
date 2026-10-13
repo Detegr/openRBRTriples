@@ -5,8 +5,14 @@
 #include <d3d9.h>
 
 namespace dx {
+    constexpr auto D3DTS_VIEW_LEFT = D3DTS_WORLDMATRIX(10);
+    constexpr auto D3DTS_PROJECTION_LEFT = D3DTS_WORLDMATRIX(11);
+    constexpr auto D3DTS_VIEW_RIGHT = D3DTS_WORLDMATRIX(12);
+    constexpr auto D3DTS_PROJECTION_RIGHT = D3DTS_WORLDMATRIX(13);
+
+    bool add_vertex_shader(IDirect3DVertexShader9* shader);
     void set_render_target(RenderTarget tgt, bool clear = true);
-    M4 get_rotation_matrix();
+    M4 get_rotation_matrix(RenderTarget tgt);
 
     // Hooked functions
     HRESULT __stdcall CreateVertexShader(IDirect3DDevice9* This, const DWORD* pFunction, IDirect3DVertexShader9** ppShader);

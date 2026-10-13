@@ -10,6 +10,7 @@ namespace g {
     Config saved_cfg;
     bool draw_overlay_border;
     IDirect3DDevice9* d3d_dev;
+    IDirect3DVR9* d3d_dxvk;
     std::vector<IDirect3DVertexShader9*> base_game_shaders;
     std::optional<RenderTarget> current_render_target;
     uint8_t* btb_track_status_ptr;
@@ -17,6 +18,7 @@ namespace g {
     float calculated_screen_angle[3];
     IDirect3DSwapChain9* swapchain;
     float* current_fov_ptr;
+    uint32_t base_shader_data_end_register;
 
     namespace hooks {
         // DirectX functions
@@ -25,9 +27,11 @@ namespace g {
         Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShaderConstantF)> set_vertex_shader_constant_f;
         Hook<decltype(IDirect3DDevice9Vtbl::SetTransform)> set_transform;
         Hook<decltype(IDirect3DDevice9Vtbl::Present)> present;
-        Hook<decltype(IDirect3DDevice9Vtbl::CreateVertexShader)> create_vertex_shader;
         Hook<decltype(IDirect3DDevice9Vtbl::SetRenderTarget)> btb_set_render_target;
         Hook<decltype(IDirect3DDevice9Vtbl::DrawPrimitive)> draw_primitive;
+        Hook<decltype(IDirect3DDevice9Vtbl::CreateVertexShader)> create_vertex_shader;
+        Hook<decltype(IDirect3DDevice9Vtbl::GetVertexShader)> get_vertex_shader;
+        Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShader)> set_vertex_shader;
 
         // RBR functions
         Hook<decltype(&rbr::render)> render;

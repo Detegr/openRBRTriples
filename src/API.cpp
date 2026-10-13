@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config.hpp"
+#include "Dx.hpp"
 #include "Globals.hpp"
 #include "IPlugin.h"
 #include "openRBRTriples.hpp"
@@ -33,12 +34,11 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
         return 2;
     }
 
-    if (ops == NOTIFY_VERTEX_SHADER) {
-        const auto shader = reinterpret_cast<IDirect3DVertexShader9*>(value);
-        if (std::find(g::base_game_shaders.cbegin(), g::base_game_shaders.cend(), shader) == g::base_game_shaders.cend()) {
-            g::base_game_shaders.push_back(shader);
+    if (ops & NOTIFY_VERTEX_SHADER) {
+        auto shader = reinterpret_cast<IDirect3DVertexShader9*>(value);
+        if (!dx::add_vertex_shader(shader)) {
+            return -1;
         }
-        return 0;
     }
 
     return 0;

@@ -6,6 +6,7 @@ namespace hedgehog {
 #include "Util.hpp"
 
     void cull_current_screen(void* p);
+    void cull_all_screens(void* p);
 
 #pragma pack(push, 1) // the offsets below are exact; don't let the compiler add padding
 

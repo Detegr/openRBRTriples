@@ -12,8 +12,8 @@
             .hash = "minhook-1.3.4-MP301TB1AQAT9qTEXmnvj_mZgxFNFNbzriEMsi_-NEij",
         },
         .dxvk = .{
-            .url = "https://codeberg.org/openRBRPlugins/dxvk/archive/build-with-zig.tar.gz",
-            .hash = "dxvk-2.4.1-DMArse1jVwByqwDN1Asd_7Fh_ZZmRgB6JlkP8b3lyeA6",
+            .url = "https://codeberg.org/openRBRPlugins/dxvk/archive/3.1.1.tar.gz",
+            .hash = "dxvk-3.1.1-DMArsUC0RwCCPC8_3nSWiWYoRtxjkaDLfFyxvroeXNqz",
         },
     },
     .fingerprint = 0xa7f5481bb6788225,

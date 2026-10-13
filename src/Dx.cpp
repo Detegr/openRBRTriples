@@ -8,10 +8,25 @@
 #include <gtx/matrix_decompose.hpp>
 #include <ranges>
 
+using MultiViewPatchFn = int (*)(uint32_t*, uint32_t, uint32_t*, uint32_t*, uint32_t, uint32_t, int8_t);
+using MultiViewOptimizeFn = int (*)(uint32_t*, uint32_t, uint32_t*, uint32_t*);
+
 // Compilation unit global variables
 namespace g {
     static std::vector<std::tuple<IDirect3DSurface9*, IDirect3DSurface9*>> surfaces;
     WNDPROC wndproc;
+
+    static MultiViewPatchFn spirv_change_multiview_access;
+    static MultiViewOptimizeFn spirv_optimize_multiview;
+
+    static std::vector<IDirect3DVertexShader9*> base_game_shaders;
+    static std::vector<IDirect3DVertexShader9*> base_game_multiview_shaders;
+    static std::vector<IDirect3DVertexShader9*> external_shaders;
+    static std::vector<IDirect3DVertexShader9*> external_multiview_shaders;
+    static int failed_multiview_base_game_shaders;
+    static int failed_multiview_external_shaders;
+    static int failed_multiview_btb_shaders;
+    static int failed_multiview_btb_shader_optimizations;
 }
 
 namespace dx {
@@ -21,8 +36,8 @@ namespace dx {
     }
 
     namespace fixedfunction {
-        static D3DMATRIX current_projection_matrix;
-        static D3DMATRIX current_view_matrix;
+        static D3DMATRIX current_projection_matrix[3];
+        static D3DMATRIX current_view_matrix[3];
     }
 
     using rbr::GameMode;
@@ -33,18 +48,213 @@ namespace dx {
         return g::wndproc(hWindow, uMsg, wParam, lParam);
     }
 
+    static bool optimize_spirv_shader(IDirect3DVertexShader9* s)
+    {
+        uint32_t spirv_size;
+        g::d3d_dxvk->GetSPIRVShaderCode(s, nullptr, &spirv_size);
+
+        std::vector<uint32_t> spirv;
+        spirv.resize(spirv_size);
+        g::d3d_dxvk->GetSPIRVShaderCode(s, spirv.data(), &spirv_size);
+
+        uint32_t patched_spirv_size;
+        if (g::spirv_optimize_multiview(spirv.data(), spirv.size(), nullptr, &patched_spirv_size) != 0) {
+            return false;
+        }
+
+        std::vector<uint32_t> patched_spirv;
+        patched_spirv.resize(patched_spirv_size);
+        if (g::spirv_optimize_multiview(spirv.data(), spirv.size(), patched_spirv.data(), &patched_spirv_size) != 0) {
+            return false;
+        }
+
+        g::d3d_dxvk->PatchSPIRVToVertexShader(s, patched_spirv.data(), patched_spirv_size);
+
+        return true;
+    }
+
+    static bool patch_spirv_shader(IDirect3DVertexShader9* s, uint32_t f_idx, uint32_t data_start_register, bool optimize)
+    {
+        uint32_t spirv_size;
+        g::d3d_dxvk->GetSPIRVShaderCode(s, nullptr, &spirv_size);
+
+        std::vector<uint32_t> spirv;
+        spirv.resize(spirv_size);
+        g::d3d_dxvk->GetSPIRVShaderCode(s, spirv.data(), &spirv_size);
+
+        uint32_t patched_spirv_size;
+        if (g::spirv_change_multiview_access(spirv.data(), spirv.size(), nullptr, &patched_spirv_size, f_idx, data_start_register, optimize) != 0) {
+            return false;
+        }
+
+        std::vector<uint32_t> patched_spirv;
+        patched_spirv.resize(patched_spirv_size);
+        if (g::spirv_change_multiview_access(spirv.data(), spirv.size(), patched_spirv.data(), &patched_spirv_size, f_idx, data_start_register, optimize) != 0) {
+            return false;
+        }
+
+        g::d3d_dxvk->PatchSPIRVToVertexShader(s, patched_spirv.data(), patched_spirv_size);
+
+        return true;
+    }
+
+    static bool patch_spirv_shader_registers(IDirect3DVertexShader9* s)
+    {
+        // Make room for the extra data
+        g::d3d_dxvk->SetShaderConstantCount(s, g::base_shader_data_end_register * 2);
+
+        // MVP matrix
+        if (!patch_spirv_shader(s, 0, g::base_shader_data_end_register, false)) {
+            char hash[64] = { 0 };
+            g::d3d_dxvk->GetShaderHash(s, (char**)&hash);
+            dbg(std::format("Error patching a shader: {}", hash));
+            return false;
+        }
+
+        // Skybox/fog
+        if (!patch_spirv_shader(s, 20, g::base_shader_data_end_register, true)) {
+            char hash[64] = { 0 };
+            g::d3d_dxvk->GetShaderHash(s, (char**)&hash);
+            dbg(std::format("Error patching a shader: {}", hash));
+            return false;
+        }
+
+        return true;
+    }
+
+    bool add_vertex_shader(IDirect3DVertexShader9* shader)
+    {
+        UINT fn_size;
+
+        if (shader->GetFunction(nullptr, &fn_size) != D3D_OK) {
+            dbg("Failed to get vertex shader function");
+            return false;
+        }
+
+        std::vector<DWORD> bytecode(fn_size / sizeof(DWORD));
+        if (shader->GetFunction(bytecode.data(), &fn_size) != D3D_OK) {
+            dbg("Failed to get vertex shader function");
+            return false;
+        }
+
+        // Pop one off the end as we're adding more bytecode
+        bytecode.pop_back();
+
+        // Add a zero-length comment opcode in the shader code to make DXVK
+        // handle this as a new shader and not reuse the one we just created
+        bytecode.push_back(65534);
+        bytecode.push_back(65535);
+
+        // Treat shaders from other plugins as base game shaders
+        // Nobody will want to edit BTB shaders :D
+        g::base_game_shaders.push_back(shader);
+
+        IDirect3DVertexShader9* modified_shader;
+        const auto ret = g::hooks::create_vertex_shader.call(g::d3d_dev, bytecode.data(), &modified_shader);
+        if (patch_spirv_shader_registers(modified_shader)) {
+            g::base_game_multiview_shaders.push_back(modified_shader);
+        } else {
+            // If the patching fails, just use the original shader
+            // This will probably cause rendering glitches but should not crash the game
+            g::base_game_multiview_shaders.push_back(shader);
+            g::failed_multiview_external_shaders++;
+        }
+
+        return true;
+    }
+
     HRESULT __stdcall CreateVertexShader(IDirect3DDevice9* This, const DWORD* pFunction, IDirect3DVertexShader9** ppShader)
     {
+        if (!g::spirv_change_multiview_access || !g::spirv_optimize_multiview) {
+            if (auto patcher = LoadLibrary("Plugins/openRBRTriples/multiviewpatcher.dll"); patcher) {
+                g::spirv_change_multiview_access = reinterpret_cast<MultiViewPatchFn>(GetProcAddress(patcher, "ChangeSPIRVMultiViewDataAccessLocation"));
+                g::spirv_optimize_multiview = reinterpret_cast<MultiViewOptimizeFn>(GetProcAddress(patcher, "OptimizeSPIRV"));
+            }
+        }
+
         static int i = 0;
+
         auto ret = g::hooks::create_vertex_shader.call(g::d3d_dev, pFunction, ppShader);
         if (i < 40) {
             // These are the base game shaders for RBR that need
-            // to be patched with the VR projection.
+            // to be patched with the triples projection.
             g::base_game_shaders.push_back(*ppShader);
+        } 
+
+        // Determine shader bytecode length. Valid shaders end at double word with value 65535.
+        const DWORD* pp;
+        for (pp = pFunction; *pp != 65535; ++pp) { }
+
+        std::vector<DWORD> bytecode(pFunction, pp);
+
+        // Add a zero-length comment opcode in the shader code to make DXVK
+        // handle this as a new shader and not reuse the one we just created
+        bytecode.push_back(65534);
+        bytecode.push_back(65535);
+
+        // Create the same shader again for multiview patching
+        IDirect3DVertexShader9* multiview_shader;
+        ret |= g::hooks::create_vertex_shader.call(g::d3d_dev, bytecode.data(), &multiview_shader);
+
+        if (i < 40) {
+            g::base_game_multiview_shaders.push_back(multiview_shader);
         }
+
         i++;
+        if (i == 40) {
+            // Base game shaders are loaded, patch them for multiview and run the SPIR-V optimizer
+
+            // Maximum number of float constants that is discovered to be present in a shader.
+            g::base_shader_data_end_register = 110;
+
+            for (auto j = 0; j < i; ++j) {
+                const auto original_shader = g::base_game_shaders[j];
+                const auto multiview_shader = g::base_game_multiview_shaders[j];
+
+                if (!patch_spirv_shader_registers(multiview_shader)) {
+                    // If the patching fails, use the original shader
+                    // This will probably cause rendering glitches but should not crash the game
+                    g::base_game_multiview_shaders[j] = original_shader;
+                    g::failed_multiview_base_game_shaders++;
+                }
+            }
+        }
+
         return ret;
     }
+
+    HRESULT __stdcall GetVertexShader(IDirect3DDevice9* This, IDirect3DVertexShader9** pShader)
+    {
+        const auto ret = g::hooks::get_vertex_shader.call(This, pShader);
+        if (g::cfg.multiview_rendering) {
+            auto shader_it = std::find(g::base_game_shaders.cbegin(), g::base_game_shaders.cend(), *pShader);
+            if (shader_it != g::base_game_shaders.cend()) {
+                const auto index = std::distance(g::base_game_shaders.cbegin(), shader_it);
+                auto shader = g::base_game_multiview_shaders[index];
+                shader->AddRef();
+                (*pShader)->Release();
+                *pShader = shader;
+                return ret;
+            }
+        }
+
+        return ret;
+    }
+
+    HRESULT __stdcall SetVertexShader(IDirect3DDevice9* This, IDirect3DVertexShader9* pShader)
+    {
+        IDirect3DVertexShader9* shader = pShader;
+        if (g::cfg.multiview_rendering) {
+            auto shader_it = std::find(g::base_game_shaders.cbegin(), g::base_game_shaders.cend(), pShader);
+            if (shader_it != g::base_game_shaders.cend()) {
+                const auto index = std::distance(g::base_game_shaders.cbegin(), shader_it);
+                shader = g::base_game_multiview_shaders[index];
+            }
+        }
+
+        return g::hooks::set_vertex_shader.call(This, shader);
+    }
+
 
     void set_render_target(RenderTarget tgt, bool clear)
     {
@@ -99,7 +309,11 @@ namespace dx {
             }
 
             RECT dst = { static_cast<LONG>(dstx), c->y(), static_cast<LONG>(dstx + c->w()), c->y() + c->h() };
-            if (const auto ret = g::d3d_dev->StretchRect(std::get<0>(g::surfaces[i]), &src, back_buffer, &dst, D3DTEXF_NONE); ret != D3D_OK) {
+            if (g::cfg.multiview_rendering) {
+                if (const auto ret = g::d3d_dxvk->CopySurfaceLayer(std::get<0>(g::surfaces[Primary]), &src, back_buffer, &dst, i); ret != D3D_OK) {
+                    dbg(std::format("CopySurfaceLayer #{} failed: {}", i, ret));
+                }
+            } else if (const auto ret = g::d3d_dev->StretchRect(std::get<0>(g::surfaces[i]), &src, back_buffer, &dst, D3DTEXF_NONE); ret != D3D_OK) {
                 dbg(std::format("StretchRect #{} failed: {}", i, ret));
                 if (rbr::get_game_mode() == GameMode::Starting) {
                     std::string screen_name;
@@ -124,7 +338,7 @@ namespace dx {
         return ret;
     }
 
-    M4 get_rotation_matrix()
+    M4 get_rotation_matrix(RenderTarget tgt)
     {
         float angle = 0.0;
         auto main_menu_camera_tweak = glm::identity<M4>();
@@ -133,9 +347,9 @@ namespace dx {
                 // The main menu camera looks weird. This is an attempt to make it look like normal.
                 main_menu_camera_tweak = glm::translate(glm::mat4x4(1.0f), glm::vec3(0, -1.5f, 2.0f)) * glm::mat4_cast(glm::angleAxis(glm::radians(-20.0f), glm::vec3 { 1, 0, 0 }));
             }
-            angle = static_cast<float>(g::calculated_screen_angle[g::current_render_target.value()]);
-            angle += static_cast<float>(glm::radians(g::cfg.cameras[g::current_render_target.value()]->angle_adjustment));
-            if (g::current_render_target.value() == RenderTarget::Right) {
+            angle = static_cast<float>(g::calculated_screen_angle[tgt]);
+            angle += static_cast<float>(glm::radians(g::cfg.cameras[tgt]->angle_adjustment));
+            if (tgt == RenderTarget::Right) {
                 angle = -angle;
             }
         }
@@ -157,17 +371,34 @@ namespace dx {
         if (shader)
             shader->Release();
 
+        auto reg = g::cfg.multiview_rendering ? StartRegister + g::base_shader_data_end_register : StartRegister;
         if (is_base_shader && Vector4fCount == 4) {
             if (StartRegister == 0) {
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
                 const auto mv = shader::current_projection_matrix_inverse * orig;
-                const auto mvp = glm::transpose(g::projection_matrix[g::current_render_target.value_or(RenderTarget::Primary)] * get_rotation_matrix() * mv);
-                return g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, glm::value_ptr(mvp), Vector4fCount);
+                const auto mvp = glm::transpose(g::projection_matrix[RenderTarget::Primary] * get_rotation_matrix(RenderTarget::Primary) * mv);
+                auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, glm::value_ptr(mvp), Vector4fCount);
+
+                if (g::cfg.multiview_rendering) {
+                    const auto mvp_left = glm::transpose(g::projection_matrix[RenderTarget::Left] * get_rotation_matrix(RenderTarget::Left) * mv);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, glm::value_ptr(mvp_left), Vector4fCount);
+
+                    const auto mvp_right = glm::transpose(g::projection_matrix[RenderTarget::Left] * get_rotation_matrix(RenderTarget::Right) * mv);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 8, glm::value_ptr(mvp_right), Vector4fCount);
+                }
+                return ret;
             } else if (StartRegister == 20) {
                 // Sky/fog
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
-                const auto m = glm::transpose(get_rotation_matrix() * orig);
-                return g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, glm::value_ptr(m), Vector4fCount);
+                const auto m = glm::transpose(get_rotation_matrix(RenderTarget::Primary) * orig);
+                auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, glm::value_ptr(m), Vector4fCount);
+                if (g::cfg.multiview_rendering) {
+                    const auto m_left = glm::transpose(get_rotation_matrix(RenderTarget::Left) * orig);
+                    const auto m_right = glm::transpose(get_rotation_matrix(RenderTarget::Right) * orig);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, glm::value_ptr(m_left), Vector4fCount);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 8, glm::value_ptr(m_right), Vector4fCount);
+                }
+                return ret;
             }
         }
         return g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, pConstantData, Vector4fCount);
@@ -178,11 +409,29 @@ namespace dx {
         if (rbr::is_rendering() && State == D3DTS_PROJECTION) {
             shader::current_projection_matrix = m4_from_d3d(*pMatrix);
             shader::current_projection_matrix_inverse = glm::inverse(shader::current_projection_matrix);
-            fixedfunction::current_projection_matrix = d3d_from_m4(g::projection_matrix[g::current_render_target.value_or(RenderTarget::Primary)]);
-            return g::hooks::set_transform.call(g::d3d_dev, State, &fixedfunction::current_projection_matrix);
+
+            const auto tgt = g::current_render_target.value_or(RenderTarget::Primary);
+            fixedfunction::current_projection_matrix[tgt] = d3d_from_m4(g::projection_matrix[tgt]);
+            auto ret = g::hooks::set_transform.call(g::d3d_dev, State, &fixedfunction::current_projection_matrix[tgt]);
+            if (g::cfg.multiview_rendering) {
+                fixedfunction::current_projection_matrix[RenderTarget::Left] = d3d_from_m4(g::projection_matrix[RenderTarget::Left]);
+                ret |= g::hooks::set_transform.call(g::d3d_dev, D3DTS_PROJECTION_LEFT, &fixedfunction::current_projection_matrix[RenderTarget::Left]);
+                fixedfunction::current_projection_matrix[RenderTarget::Right] = d3d_from_m4(g::projection_matrix[RenderTarget::Right]);
+                ret |= g::hooks::set_transform.call(g::d3d_dev, D3DTS_PROJECTION_RIGHT, &fixedfunction::current_projection_matrix[RenderTarget::Right]);
+            }
+            return ret;
         } else if (rbr::is_rendering() && State == D3DTS_VIEW) {
-            fixedfunction::current_view_matrix = d3d_from_m4(get_rotation_matrix() * m4_from_d3d(*pMatrix));
-            return g::hooks::set_transform.call(g::d3d_dev, State, &fixedfunction::current_view_matrix);
+            const auto m = m4_from_d3d(*pMatrix);
+            const auto tgt = g::current_render_target.value_or(RenderTarget::Primary);
+            fixedfunction::current_view_matrix[tgt] = d3d_from_m4(get_rotation_matrix(tgt) * m);
+            auto ret = g::hooks::set_transform.call(g::d3d_dev, State, &fixedfunction::current_view_matrix[tgt]);
+            if (g::cfg.multiview_rendering) {
+                fixedfunction::current_view_matrix[RenderTarget::Left] = d3d_from_m4(get_rotation_matrix(RenderTarget::Left) * m);
+                ret |= g::hooks::set_transform.call(g::d3d_dev, D3DTS_VIEW_LEFT, &fixedfunction::current_view_matrix[RenderTarget::Left]);
+                fixedfunction::current_view_matrix[RenderTarget::Right] = d3d_from_m4(get_rotation_matrix(RenderTarget::Right) * m);
+                ret |= g::hooks::set_transform.call(g::d3d_dev, D3DTS_VIEW_RIGHT, &fixedfunction::current_view_matrix[RenderTarget::Right]);
+            }
+            return ret;
         }
 
         return g::hooks::set_transform.call(g::d3d_dev, State, pMatrix);
@@ -229,6 +478,11 @@ namespace dx {
     {
         IDirect3DDevice9* dev = nullptr;
 
+        if (g::cfg.multiview_rendering) {
+            BehaviorFlags |= 0x10000;
+            BehaviorFlags |= 3; // view mask
+        }
+
         auto ret = g::hooks::create_device.call(This, Adapter, DeviceType, hFocusWindow, BehaviorFlags, pPresentationParameters, &dev);
         if (FAILED(ret)) {
             dbg("D3D initialization failed: CreateDevice");
@@ -254,6 +508,8 @@ namespace dx {
             g::hooks::set_transform = Hook(devvtbl->SetTransform, SetTransform);
             g::hooks::present = Hook(devvtbl->Present, Present);
             g::hooks::create_vertex_shader = Hook(devvtbl->CreateVertexShader, CreateVertexShader);
+            g::hooks::get_vertex_shader = Hook(devvtbl->GetVertexShader, GetVertexShader);
+            g::hooks::set_vertex_shader = Hook(devvtbl->SetVertexShader, SetVertexShader);
             g::hooks::draw_primitive = Hook(devvtbl->DrawPrimitive, DrawPrimitive);
         } catch (const std::runtime_error& e) {
             dbg(e.what());
@@ -262,6 +518,8 @@ namespace dx {
 
         g::main_window = hFocusWindow;
         g::d3d_dev = dev;
+        Direct3DCreateVR(dev, &g::d3d_dxvk);
+        g::d3d_dxvk->EnableMultiView(g::cfg.multiview_rendering);
 
         g::surfaces.resize(g::cfg.cameras.size());
         auto total_width = 0;
@@ -285,7 +543,8 @@ namespace dx {
                 pPresentationParameters->AutoDepthStencilFormat,
                 msaa,
                 g::cfg.cameras[Primary]->w(),
-                g::cfg.cameras[Primary]->h());
+                g::cfg.cameras[Primary]->h(),
+                i == RenderTarget::Primary ? g::cfg.multiview_rendering : false);
 
             // Calculate total_width for creating a swapchain for a large (combined width) window
             total_width += g::cfg.cameras[i]->w();

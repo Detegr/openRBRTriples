@@ -5,6 +5,7 @@
 #include "Hook.hpp"
 #include "RBR.hpp"
 #include "RenderTarget.hpp"
+#include <d3d9_vr.h>
 
 #include <optional>
 
@@ -42,8 +43,8 @@ namespace g {
     // Pointer to hooked D3D device. Used for everything graphics related.
     extern IDirect3DDevice9* d3d_dev;
 
-    // Vector of pointers to RBR base game vertex shaders
-    extern std::vector<IDirect3DVertexShader9*> base_game_shaders;
+    // TODO
+    extern IDirect3DVR9* d3d_dxvk;
 
     // Current render target, if any
     extern std::optional<RenderTarget> current_render_target;
@@ -63,6 +64,9 @@ namespace g {
     // Pointer to the current FoV (in degrees), might be null
     extern float* current_fov_ptr;
 
+    // The register after which we can supply extra data to the vertex shaders
+    extern uint32_t base_shader_data_end_register;
+
     // Hooks to DirectX and RBR functions
     namespace hooks {
         // DirectX functions
@@ -71,9 +75,11 @@ namespace g {
         extern Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShaderConstantF)> set_vertex_shader_constant_f;
         extern Hook<decltype(IDirect3DDevice9Vtbl::SetTransform)> set_transform;
         extern Hook<decltype(IDirect3DDevice9Vtbl::Present)> present;
-        extern Hook<decltype(IDirect3DDevice9Vtbl::CreateVertexShader)> create_vertex_shader;
         extern Hook<decltype(IDirect3DDevice9Vtbl::SetRenderTarget)> btb_set_render_target;
         extern Hook<decltype(IDirect3DDevice9Vtbl::DrawPrimitive)> draw_primitive;
+        extern Hook<decltype(IDirect3DDevice9Vtbl::CreateVertexShader)> create_vertex_shader;
+        extern Hook<decltype(IDirect3DDevice9Vtbl::GetVertexShader)> get_vertex_shader;
+        extern Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShader)> set_vertex_shader;
 
         // RBR functions
         extern Hook<decltype(&rbr::render)> render;
