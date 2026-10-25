@@ -6,6 +6,7 @@ enum RenderTarget : size_t {
     Primary = 0,
     Left = 1,
     Right = 2,
+    UI = 3,
 };
 
 bool create_render_target(

@@ -324,10 +324,8 @@ namespace rbr {
         g::is_rendering = true;
 
         if (g::cfg.multiview_rendering) {
-            g::d3d_dxvk->EnableMultiView(true);
             dx::set_render_target(RenderTarget::Primary, true);
             g::hooks::render.call(p);
-            g::d3d_dxvk->EnableMultiView(false);
         } else {
             for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
                 if (!c.has_value()) {
@@ -346,7 +344,7 @@ namespace rbr {
         }
 
         render_target_to_skip = (render_target_to_skip == RenderTarget::Right) ? RenderTarget::Left : RenderTarget::Right;
-        dx::set_render_target(RenderTarget::Primary, false);
+        dx::set_render_target(RenderTarget::UI, true);
         g::is_rendering = false;
     }
 

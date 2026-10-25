@@ -13,7 +13,7 @@ using MultiViewOptimizeFn = int (*)(uint32_t*, uint32_t, uint32_t*, uint32_t*);
 
 // Compilation unit global variables
 namespace g {
-    static std::vector<std::tuple<IDirect3DSurface9*, IDirect3DSurface9*>> surfaces;
+    static std::vector<std::tuple<IDirect3DSurface9*, IDirect3DSurface9*, IDirect3DTexture9*>> surfaces;
     WNDPROC wndproc;
 
     static MultiViewPatchFn spirv_change_multiview_access;
@@ -48,118 +48,17 @@ namespace dx {
         return g::wndproc(hWindow, uMsg, wParam, lParam);
     }
 
-    static bool optimize_spirv_shader(IDirect3DVertexShader9* s)
-    {
-        uint32_t spirv_size;
-        g::d3d_dxvk->GetSPIRVShaderCode(s, nullptr, &spirv_size);
-
-        std::vector<uint32_t> spirv;
-        spirv.resize(spirv_size);
-        g::d3d_dxvk->GetSPIRVShaderCode(s, spirv.data(), &spirv_size);
-
-        uint32_t patched_spirv_size;
-        if (g::spirv_optimize_multiview(spirv.data(), spirv.size(), nullptr, &patched_spirv_size) != 0) {
-            return false;
-        }
-
-        std::vector<uint32_t> patched_spirv;
-        patched_spirv.resize(patched_spirv_size);
-        if (g::spirv_optimize_multiview(spirv.data(), spirv.size(), patched_spirv.data(), &patched_spirv_size) != 0) {
-            return false;
-        }
-
-        g::d3d_dxvk->PatchSPIRVToVertexShader(s, patched_spirv.data(), patched_spirv_size);
-
-        return true;
-    }
-
-    static bool patch_spirv_shader(IDirect3DVertexShader9* s, uint32_t f_idx, uint32_t data_start_register, bool optimize)
-    {
-        uint32_t spirv_size;
-        g::d3d_dxvk->GetSPIRVShaderCode(s, nullptr, &spirv_size);
-
-        std::vector<uint32_t> spirv;
-        spirv.resize(spirv_size);
-        g::d3d_dxvk->GetSPIRVShaderCode(s, spirv.data(), &spirv_size);
-
-        uint32_t patched_spirv_size;
-        if (g::spirv_change_multiview_access(spirv.data(), spirv.size(), nullptr, &patched_spirv_size, f_idx, data_start_register, optimize) != 0) {
-            return false;
-        }
-
-        std::vector<uint32_t> patched_spirv;
-        patched_spirv.resize(patched_spirv_size);
-        if (g::spirv_change_multiview_access(spirv.data(), spirv.size(), patched_spirv.data(), &patched_spirv_size, f_idx, data_start_register, optimize) != 0) {
-            return false;
-        }
-
-        g::d3d_dxvk->PatchSPIRVToVertexShader(s, patched_spirv.data(), patched_spirv_size);
-
-        return true;
-    }
-
     static bool patch_spirv_shader_registers(IDirect3DVertexShader9* s)
     {
-        // Make room for the extra data
-        g::d3d_dxvk->SetShaderConstantCount(s, g::base_shader_data_end_register * 2);
-
-        // MVP matrix
-        if (!patch_spirv_shader(s, 0, g::base_shader_data_end_register, false)) {
-            char hash[64] = { 0 };
-            g::d3d_dxvk->GetShaderHash(s, (char**)&hash);
-            dbg(std::format("Error patching a shader: {}", hash));
-            return false;
-        }
-
-        // Skybox/fog
-        if (!patch_spirv_shader(s, 20, g::base_shader_data_end_register, true)) {
-            char hash[64] = { 0 };
-            g::d3d_dxvk->GetShaderHash(s, (char**)&hash);
-            dbg(std::format("Error patching a shader: {}", hash));
-            return false;
-        }
-
+        g::d3d_dxvk->SetMultiViewConstantRemap(s, 0, 4, g::base_shader_data_end_register);
+        g::d3d_dxvk->SetMultiViewConstantRemap(s, 20, 4, g::base_shader_data_end_register + 20);
         return true;
     }
 
     bool add_vertex_shader(IDirect3DVertexShader9* shader)
     {
-        UINT fn_size;
-
-        if (shader->GetFunction(nullptr, &fn_size) != D3D_OK) {
-            dbg("Failed to get vertex shader function");
-            return false;
-        }
-
-        std::vector<DWORD> bytecode(fn_size / sizeof(DWORD));
-        if (shader->GetFunction(bytecode.data(), &fn_size) != D3D_OK) {
-            dbg("Failed to get vertex shader function");
-            return false;
-        }
-
-        // Pop one off the end as we're adding more bytecode
-        bytecode.pop_back();
-
-        // Add a zero-length comment opcode in the shader code to make DXVK
-        // handle this as a new shader and not reuse the one we just created
-        bytecode.push_back(65534);
-        bytecode.push_back(65535);
-
-        // Treat shaders from other plugins as base game shaders
-        // Nobody will want to edit BTB shaders :D
-        g::base_game_shaders.push_back(shader);
-
-        IDirect3DVertexShader9* modified_shader;
-        const auto ret = g::hooks::create_vertex_shader.call(g::d3d_dev, bytecode.data(), &modified_shader);
-        if (patch_spirv_shader_registers(modified_shader)) {
-            g::base_game_multiview_shaders.push_back(modified_shader);
-        } else {
-            // If the patching fails, just use the original shader
-            // This will probably cause rendering glitches but should not crash the game
-            g::base_game_multiview_shaders.push_back(shader);
-            g::failed_multiview_external_shaders++;
-        }
-
+        patch_spirv_shader_registers(shader);
+        g::base_game_multiview_shaders.push_back(shader);
         return true;
     }
 
@@ -259,21 +158,98 @@ namespace dx {
     void set_render_target(RenderTarget tgt, bool clear)
     {
         const auto& surface = g::surfaces[tgt];
+
+        if (g::current_render_target == RenderTarget::UI) {
+            IDirect3DSurface9* old_rt;
+            if (g::d3d_dev->GetRenderTarget(0, &old_rt) == D3D_OK) {
+                old_rt->Release();
+            }
+        }
+
         IDirect3DSurface9* rt = std::get<0>(surface);
         IDirect3DSurface9* dt = std::get<1>(surface);
+        IDirect3DTexture9* tex = std::get<2>(surface);
 
-        if (rt && dt) {
-            if (g::d3d_dev->SetRenderTarget(0, rt) != D3D_OK) {
-                dbg("Failed to set render target");
-            }
+        if (dt) {
             if (g::d3d_dev->SetDepthStencilSurface(dt) != D3D_OK) {
                 dbg("Failed to set depth surface");
             }
-            if (clear && g::d3d_dev->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0, 0) != D3D_OK) {
-                dbg("Failed to clear surface");
-            }
-            g::current_render_target = tgt;
         }
+        if (tex) {
+            if (tex->GetSurfaceLevel(0, &rt) != D3D_OK) {
+                dbg("Failed to get render target surface level");
+            }
+        }
+        if (rt) {
+            if (g::d3d_dev->SetRenderTarget(0, rt) != D3D_OK) {
+                dbg("Failed to set render target");
+            }
+        }
+
+        if (clear && g::d3d_dev->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0, 0) != D3D_OK) {
+            dbg("Failed to clear surface");
+        }
+
+        g::current_render_target = tgt;
+    }
+
+    static void render_ui_texture(IDirect3DSurface9* surface, RECT src, RECT dst)
+    {
+        auto tex = std::get<2>(g::surfaces[RenderTarget::UI]);
+
+        D3DSURFACE_DESC desc;
+        tex->GetLevelDesc(0, &desc);
+
+        struct Vertex { float x, y, z, rhw, u, v; };
+        const float l = dst.left - 0.5f, t = dst.top - 0.5f;
+        const float r = dst.right - 0.5f, b = dst.bottom - 0.5f;
+        const float u0 = float(src.left) / desc.Width,  v0 = float(src.top) / desc.Height;
+        const float u1 = float(src.right) / desc.Width, v1 = float(src.bottom) / desc.Height;
+        const Vertex quad[4] = {
+            { l, t, 0.0f, 1.0f, u0, v0 },
+            { r, t, 0.0f, 1.0f, u1, v0 },
+            { l, b, 0.0f, 1.0f, u0, v1 },
+            { r, b, 0.0f, 1.0f, u1, v1 },
+        };
+
+        IDirect3DStateBlock9* sb = nullptr;
+        IDirect3DSurface9* old_rt = nullptr;
+        g::d3d_dev->CreateStateBlock(D3DSBT_ALL, &sb);
+        g::d3d_dev->GetRenderTarget(0, &old_rt);
+
+        g::d3d_dev->SetRenderTarget(0, surface);
+        g::d3d_dev->SetVertexShader(nullptr);
+        g::d3d_dev->SetPixelShader(nullptr);
+        g::d3d_dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+        g::d3d_dev->SetTexture(0, tex);
+
+        g::d3d_dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+        g::d3d_dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+        g::d3d_dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        g::d3d_dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        g::d3d_dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+        g::d3d_dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        g::d3d_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+        g::d3d_dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        g::d3d_dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+        g::d3d_dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+
+        g::d3d_dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        g::d3d_dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        g::d3d_dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        g::d3d_dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+        g::d3d_dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        g::d3d_dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        g::d3d_dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+
+        if (g::d3d_dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex)) != D3D_OK) {
+            dbg("Could not draw UI layer");
+        }
+
+        g::d3d_dev->SetRenderTarget(0, old_rt);
+        old_rt->Release();
+        sb->Apply();
+        sb->Release();
     }
 
     HRESULT __stdcall Present(IDirect3DDevice9* This, const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const RGNDATA* pDirtyRegion)
@@ -282,6 +258,9 @@ namespace dx {
         if (g::swapchain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back_buffer) != D3D_OK) {
             return 0;
         }
+
+        RECT primary_src;
+        RECT primary_dst;
 
         for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
             if (!c.has_value()) {
@@ -309,6 +288,10 @@ namespace dx {
             }
 
             RECT dst = { static_cast<LONG>(dstx), c->y(), static_cast<LONG>(dstx + c->w()), c->y() + c->h() };
+            if (i == Primary) {
+                primary_src = src;
+                primary_dst = dst;
+            }
             if (g::cfg.multiview_rendering) {
                 if (const auto ret = g::d3d_dxvk->CopySurfaceLayer(std::get<0>(g::surfaces[Primary]), &src, back_buffer, &dst, i); ret != D3D_OK) {
                     dbg(std::format("CopySurfaceLayer #{} failed: {}", i, ret));
@@ -329,6 +312,7 @@ namespace dx {
             }
         }
 
+        render_ui_texture(back_buffer, primary_src, primary_dst);
         ui::present(back_buffer);
 
         back_buffer->Release();
@@ -377,26 +361,26 @@ namespace dx {
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
                 const auto mv = shader::current_projection_matrix_inverse * orig;
                 const auto mvp = glm::transpose(g::projection_matrix[RenderTarget::Primary] * get_rotation_matrix(RenderTarget::Primary) * mv);
-                auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, glm::value_ptr(mvp), Vector4fCount);
+                auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, glm::value_ptr(mvp), Vector4fCount);
 
                 if (g::cfg.multiview_rendering) {
                     const auto mvp_left = glm::transpose(g::projection_matrix[RenderTarget::Left] * get_rotation_matrix(RenderTarget::Left) * mv);
-                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, glm::value_ptr(mvp_left), Vector4fCount);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, glm::value_ptr(mvp_left), Vector4fCount);
 
                     const auto mvp_right = glm::transpose(g::projection_matrix[RenderTarget::Left] * get_rotation_matrix(RenderTarget::Right) * mv);
-                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 8, glm::value_ptr(mvp_right), Vector4fCount);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, glm::value_ptr(mvp_right), Vector4fCount);
                 }
                 return ret;
             } else if (StartRegister == 20) {
                 // Sky/fog
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
                 const auto m = glm::transpose(get_rotation_matrix(RenderTarget::Primary) * orig);
-                auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, glm::value_ptr(m), Vector4fCount);
+                auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, glm::value_ptr(m), Vector4fCount);
                 if (g::cfg.multiview_rendering) {
                     const auto m_left = glm::transpose(get_rotation_matrix(RenderTarget::Left) * orig);
                     const auto m_right = glm::transpose(get_rotation_matrix(RenderTarget::Right) * orig);
-                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, glm::value_ptr(m_left), Vector4fCount);
-                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 8, glm::value_ptr(m_right), Vector4fCount);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, glm::value_ptr(m_left), Vector4fCount);
+                    ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, glm::value_ptr(m_right), Vector4fCount);
                 }
                 return ret;
             }
@@ -480,7 +464,7 @@ namespace dx {
 
         if (g::cfg.multiview_rendering) {
             BehaviorFlags |= 0x10000;
-            BehaviorFlags |= 3; // view mask
+            BehaviorFlags |= (3 << 17); // view mask
         }
 
         auto ret = g::hooks::create_device.call(This, Adapter, DeviceType, hFocusWindow, BehaviorFlags, pPresentationParameters, &dev);
@@ -518,10 +502,9 @@ namespace dx {
 
         g::main_window = hFocusWindow;
         g::d3d_dev = dev;
-        Direct3DCreateVR(dev, &g::d3d_dxvk);
-        g::d3d_dxvk->EnableMultiView(g::cfg.multiview_rendering);
+        Direct3DCreateExtensions(dev, &g::d3d_dxvk);
 
-        g::surfaces.resize(g::cfg.cameras.size());
+        g::surfaces.resize(g::cfg.cameras.size() + 1);
         auto total_width = 0;
         for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
             if (!c.has_value()) {
@@ -549,6 +532,11 @@ namespace dx {
             // Calculate total_width for creating a swapchain for a large (combined width) window
             total_width += g::cfg.cameras[i]->w();
         }
+
+        auto ui_surface = &std::get<0>(g::surfaces[RenderTarget::UI]);
+        *ui_surface = nullptr;
+        auto ui_texture = &std::get<2>(g::surfaces[RenderTarget::UI]);
+        g::d3d_dev->CreateTexture(g::cfg.cameras[Primary]->w(), g::cfg.cameras[Primary]->h(), 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8B8G8R8, D3DPOOL_DEFAULT, ui_texture, nullptr);
 
         pPresentationParameters->hDeviceWindow = g::main_window;
         pPresentationParameters->BackBufferWidth = total_width;

@@ -10,7 +10,7 @@ namespace g {
     Config saved_cfg;
     bool draw_overlay_border;
     IDirect3DDevice9* d3d_dev;
-    IDirect3DVR9* d3d_dxvk;
+    IDirect3DExtensions9* d3d_dxvk;
     std::vector<IDirect3DVertexShader9*> base_game_shaders;
     std::optional<RenderTarget> current_render_target;
     uint8_t* btb_track_status_ptr;

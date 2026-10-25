@@ -5,7 +5,7 @@
 #include "Hook.hpp"
 #include "RBR.hpp"
 #include "RenderTarget.hpp"
-#include <d3d9_vr.h>
+#include <d3d9_extensions.h>
 
 #include <optional>
 
@@ -44,7 +44,7 @@ namespace g {
     extern IDirect3DDevice9* d3d_dev;
 
     // TODO
-    extern IDirect3DVR9* d3d_dxvk;
+    extern IDirect3DExtensions9* d3d_dxvk;
 
     // Current render target, if any
     extern std::optional<RenderTarget> current_render_target;
