@@ -55,9 +55,6 @@ namespace g {
     // Custom projection matrix used by the plugin
     extern M4 projection_matrix[3];
 
-    // Screen angles
-    extern float calculated_screen_angle[3];
-
     // Swapchain used to render all windows into one
     extern IDirect3DSwapChain9* swapchain;
 

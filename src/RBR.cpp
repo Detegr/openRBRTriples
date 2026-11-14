@@ -135,8 +135,91 @@ namespace rbr {
         }
     }
 
-    // Read camera FoV from the currently selected RBR camera
-    // and recreate the projection matrix with the correct FoV
+    static void rebuild_projection(RenderTarget rt, float znear)
+    {
+        // Builds the projection of one screen from the screen setup and the per-screen adjustments.
+
+        if (rt > Right || !g::cfg.cameras[rt].has_value() || znear <= 0.0f) {
+            return;
+        }
+
+        const auto& cam = *g::cfg.cameras[rt];
+        const auto& primary = *g::cfg.cameras[Primary];
+
+        const auto& setup = g::cfg.screen_setup;
+        const float E = static_cast<float>(setup.eye_distance);
+        const float W = static_cast<float>(setup.monitor_width);
+        const float H = W * static_cast<float>(primary.h()) / static_cast<float>(primary.w());
+
+        float theta = 0.0f;
+        if (rt == Left) {
+            theta = -glm::radians(static_cast<float>(setup.side_angle));
+        } else if (rt == Right) {
+            theta = glm::radians(static_cast<float>(setup.side_angle));
+        }
+
+        const float st = std::sin(theta);
+        const float ct = std::cos(theta);
+
+        // Screen edge positions in world space (side screens hinged on the center screen edges)
+        float x_left_w, x_right_w, z_left_w, z_right_w;
+        if (rt == Primary) {
+            x_left_w = -W / 2.0f;
+            z_left_w = E;
+            x_right_w = W / 2.0f;
+            z_right_w = E;
+        } else if (rt == Left) {
+            x_right_w = -W / 2.0f;
+            z_right_w = E;
+            x_left_w = -W / 2.0f - W * ct;
+            z_left_w = E + W * st;
+        } else {
+            x_left_w = W / 2.0f;
+            z_left_w = E;
+            x_right_w = W / 2.0f + W * ct;
+            z_right_w = E - W * st;
+        }
+
+        // The geometry can't be projected if a screen edge is at or behind the eye in the view direction of the screen
+        const auto depth = [&](float x, float z) { return x * st + z * ct; };
+        if (depth(x_left_w, z_left_w) <= 0.0f || depth(x_right_w, z_right_w) <= 0.0f) {
+            return;
+        }
+
+        // Angles of the screen edges relative to the rotated view direction
+        const float rel_left = std::atan2(x_left_w, z_left_w) - theta;
+        const float rel_right = std::atan2(x_right_w, z_right_w) - theta;
+
+        // glm::frustumLH_ZO takes the edges mirrored
+        float l = -std::tan(rel_right) * znear;
+        float r = -std::tan(rel_left) * znear;
+
+        // The vertical extent comes from the distance between the eye and the screen plane
+        float d_perp = E;
+        if (rt != Primary) {
+            const float sr = std::abs(theta);
+            d_perp = W / 2.0f * std::sin(sr) + E * std::cos(sr);
+        }
+        float t = (H / 2.0f) / d_perp * znear;
+        float b = -t;
+
+        // Bezel correction: shift in the screen plane (mm -> frustum units)
+        const float dl = static_cast<float>(cam.bezel_x) / W * (r - l);
+        const float db = static_cast<float>(cam.bezel_y) / H * (t - b);
+        l += dl;
+        r += dl;
+        b += db;
+        t += db;
+
+        // Pitch adjustment (horizon)
+        const auto yoffs = znear * g::cfg.horizon_adjustment.value_or(0.0f);
+        b += yoffs;
+        t += yoffs;
+
+        g::projection_matrix[rt] = glm::frustumLH_ZO(l, r, b, t, znear, 10000.0f);
+    }
+
+    // Read camera FoV from the currently selected RBR camera and rebuild the projection matrices.
     float* update_current_camera_fov(uintptr_t p)
     {
         float* original_fov_ptr;
@@ -166,50 +249,22 @@ namespace rbr {
             return original_fov_ptr;
         }
 
-        float original_fov_ptr_value = *original_fov_ptr;
-
-        // This has to be done to make the FoV value correct for glm::perspectiveFovLH
-        // It is always 4/3 even if the current resolution has a different aspect ratio
-        float original_fov = *original_fov_ptr / (4.0f / 3.0f);
-        float fov = glm::radians(original_fov);
-
         // Z-near at 0 breaks Z-buffer (and does not make sense anyway), so force it non-zero
         *z_near_ptr = std::max(0.01f, *z_near_ptr);
 
-        if (g::game_mode == GameMode::MainMenu) [[unlikely]] {
-            // Fix the main menu FoV to make it look good
-            fov = 0.4f;
+        if (g::cfg.needs_legacy_conversion && g::game_mode == GameMode::Driving) [[unlikely]] {
+            // The game FoV is always relative to 4:3, regardless of the resolution
+            g::cfg.convert_from_legacy_fov(glm::radians(*original_fov_ptr / (4.0f / 3.0f)));
+            if (g::cfg.write("Plugins\\openRBRTriples.toml")) {
+                g::saved_cfg = g::cfg;
+            } else {
+                dbg("Could not save the converted openRBRTriples.toml");
+            }
         }
 
-        // Re-calculate the correct angle for the new FoV for the side views
+        // Rebuilt every frame so that all adjustments apply immediately
         for (size_t i = 0; i < g::cfg.cameras.size(); ++i) {
-            if (!g::cfg.cameras[i].has_value()) {
-                continue;
-            }
-
-            const auto znear = *z_near_ptr;
-            const auto aspect = static_cast<float>(g::cfg.cameras[Primary]->w()) / static_cast<float>(g::cfg.cameras[Primary]->h());
-
-            const float top = glm::tan(0.5f * fov) * znear;
-            const float bottom = -top;
-            const float half_width = top * aspect;
-            const float width = half_width * 2;
-            float right = half_width;
-            float left = -half_width;
-
-            if (i == RenderTarget::Right) {
-                left += static_cast<float>(g::cfg.cameras[i]->fov_adjustment) * width;
-            }
-            if (i == RenderTarget::Left) {
-                right += static_cast<float>(g::cfg.cameras[i]->fov_adjustment) * width;
-            }
-
-            const auto yoffs = znear * (g::cfg.horizon_adjustment.value_or(0.0f) + static_cast<float>(g::cfg.cameras[i]->horizon_adjustment));
-            g::projection_matrix[i] = glm::frustumLH_ZO(left, right, bottom + yoffs, top + yoffs, znear, 10000.0f);
-
-            if (i != RenderTarget::Primary) {
-                g::calculated_screen_angle[i] = 2.0f * std::atan(std::tan(fov / 2.0f) * aspect);
-            }
+            rebuild_projection(static_cast<RenderTarget>(i), *z_near_ptr);
         }
 
         return original_fov_ptr;

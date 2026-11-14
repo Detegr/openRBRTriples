@@ -85,73 +85,67 @@ namespace ui {
                 }
             }
 
-            const bool has_left = g::cfg.cameras[Left].has_value();
-            const bool has_right = g::cfg.cameras[Right].has_value();
-
-            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) {
-                switch (selected_row) {
-                    case 0:
-                        if (has_left)
-                            g::cfg.cameras[Left]->fov_adjustment -= 0.01;
-                        break;
-                    case 1:
-                        if (has_left)
-                            g::cfg.cameras[Left]->angle_adjustment -= 0.1;
-                        break;
-                    case 2:
-                        if (has_right)
-                            g::cfg.cameras[Right]->fov_adjustment -= 0.01;
-                        break;
-                    case 3:
-                        if (has_right)
-                            g::cfg.cameras[Right]->angle_adjustment -= 0.1;
-                        break;
-                    case 4:
-                        g::cfg.horizon_adjustment.value() -= 0.001f;
-                        horizon_adjustment_changed = true;
-                        break;
-                    case 5:
-                        toggle_side_monitor_setting(false);
-                        break;
-                    default:
-                        break;
+            const auto adjust_bezel = [](RenderTarget tgt, bool horizontal, bool forward) {
+                auto& cam = g::cfg.cameras[tgt];
+                if (!cam.has_value()) {
+                    return;
                 }
-            }
 
-            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
+                auto& bezel = horizontal ? cam->bezel_x : cam->bezel_y;
+                bezel += forward ? 0.5 : -0.5;
+            };
+
+            const auto adjust_angle = [](RenderTarget tgt, bool forward) {
+                auto& cam = g::cfg.cameras[tgt];
+                if (!cam.has_value()) {
+                    return;
+                }
+
+                cam->angle_adjustment += forward ? 0.1 : -0.1;
+            };
+
+            const bool left_pressed = ImGui::IsKeyPressed(ImGuiKey_LeftArrow);
+            const bool right_pressed = ImGui::IsKeyPressed(ImGuiKey_RightArrow);
+            if (left_pressed || right_pressed) {
+                const bool forward = right_pressed;
                 switch (selected_row) {
-                    case 0:
-                        if (has_left)
-                            g::cfg.cameras[Left]->fov_adjustment += 0.01;
-                        break;
-                    case 1:
-                        if (has_left)
-                            g::cfg.cameras[Left]->angle_adjustment += 0.1;
-                        break;
-                    case 2:
-                        if (has_right)
-                            g::cfg.cameras[Right]->fov_adjustment += 0.01;
-                        break;
-                    case 3:
-                        if (has_right)
-                            g::cfg.cameras[Right]->angle_adjustment += 0.1;
-                        break;
-                    case 4:
-                        g::cfg.horizon_adjustment.value() += 0.001f;
-                        horizon_adjustment_changed = true;
-                        break;
-                    case 5:
-                        toggle_side_monitor_setting(true);
-                        break;
+                    case 0: adjust_bezel(Left, true, forward); break;
+                    case 1: adjust_bezel(Left, false, forward); break;
+                    case 2: adjust_bezel(Right, true, forward); break;
+                    case 3: adjust_bezel(Right, false, forward); break;
+                    case 4: adjust_angle(Left, forward); break;
+                    case 5: adjust_angle(Right, forward); break;
                     case 6:
-                        update_config_files();
+                        g::cfg.screen_setup.eye_distance += forward ? 1.0 : -1.0;
+                        g::cfg.screen_setup = g::cfg.screen_setup.clamped();
+                        break;
+                    case 7:
+                        g::cfg.screen_setup.monitor_width += forward ? 1.0 : -1.0;
+                        g::cfg.screen_setup = g::cfg.screen_setup.clamped();
+                        break;
+                    case 8:
+                        g::cfg.screen_setup.side_angle += forward ? 0.5 : -0.5;
+                        g::cfg.screen_setup = g::cfg.screen_setup.clamped();
+                        break;
+                    case 9:
+                        // Horizon adjustment is per-car, start from 0 if unset
+                        g::cfg.horizon_adjustment = g::cfg.horizon_adjustment.value_or(0.0f) + (forward ? 0.001f : -0.001f);
+                        horizon_adjustment_changed = true;
+                        break;
+                    case 10:
+                        toggle_side_monitor_setting(forward);
+                        break;
+                    case 11:
+                        if (forward) {
+                            update_config_files();
+                        }
                         break;
                     default:
                         break;
                 }
             }
 
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter) && selected_row == 6) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter) && selected_row == 11) {
                 update_config_files();
             }
         }
@@ -191,15 +185,29 @@ namespace ui {
         {
             const bool disable = !g::cfg.cameras[Left].has_value();
             const ImGuiSelectableFlags flags = disable ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
-            ImGui::Selectable(std::format("Fov adjustment left {:.3f}", disable ? 0.0 : g::cfg.cameras[Left]->fov_adjustment).c_str(), selected_row == row_count++, flags);
-            ImGui::Selectable(std::format("Bezel correction left {:.2f}", disable ? 0.0 : g::cfg.cameras[Left]->angle_adjustment).c_str(), selected_row == row_count++, flags);
+            ImGui::Selectable(std::format("Left bezel horizontal {:.1f} mm", disable ? 0.0 : g::cfg.cameras[Left]->bezel_x).c_str(), selected_row == row_count++, flags);
+            ImGui::Selectable(std::format("Left bezel vertical {:.1f} mm", disable ? 0.0 : g::cfg.cameras[Left]->bezel_y).c_str(), selected_row == row_count++, flags);
         }
         {
             const bool disable = !g::cfg.cameras[Right].has_value();
             const ImGuiSelectableFlags flags = disable ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
-            ImGui::Selectable(std::format("Fov adjustment right {:.3f}", disable ? 0.0 : g::cfg.cameras[Right]->fov_adjustment).c_str(), selected_row == row_count++, flags);
-            ImGui::Selectable(std::format("Bezel correction right {:.2f}", disable ? 0.0 : g::cfg.cameras[Right]->angle_adjustment).c_str(), selected_row == row_count++, flags);
+            ImGui::Selectable(std::format("Right bezel horizontal {:.1f} mm", disable ? 0.0 : g::cfg.cameras[Right]->bezel_x).c_str(), selected_row == row_count++, flags);
+            ImGui::Selectable(std::format("Right bezel vertical {:.1f} mm", disable ? 0.0 : g::cfg.cameras[Right]->bezel_y).c_str(), selected_row == row_count++, flags);
         }
+        {
+            const bool disable = !g::cfg.cameras[Left].has_value();
+            const ImGuiSelectableFlags flags = disable ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
+            ImGui::Selectable(std::format("Left angle adjustment {:.1f} deg", disable ? 0.0 : g::cfg.cameras[Left]->angle_adjustment).c_str(), selected_row == row_count++, flags);
+        }
+        {
+            const bool disable = !g::cfg.cameras[Right].has_value();
+            const ImGuiSelectableFlags flags = disable ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
+            ImGui::Selectable(std::format("Right angle adjustment {:.1f} deg", disable ? 0.0 : g::cfg.cameras[Right]->angle_adjustment).c_str(), selected_row == row_count++, flags);
+        }
+
+        ImGui::Selectable(std::format("Eye distance {:.0f} mm", g::cfg.screen_setup.eye_distance).c_str(), selected_row == row_count++);
+        ImGui::Selectable(std::format("Monitor width {:.0f} mm", g::cfg.screen_setup.monitor_width).c_str(), selected_row == row_count++);
+        ImGui::Selectable(std::format("Side monitor angle {:.1f} deg", g::cfg.screen_setup.side_angle).c_str(), selected_row == row_count++);
 
         ImGui::Selectable(std::format("Horizon adjustment (car and camera specific) {:.3f}", g::cfg.horizon_adjustment.value_or(0.0f)).c_str(), selected_row == row_count++);
         ImGui::Selectable(std::format("Run side monitors with half FPS: {}", g::cfg.side_monitors_half_hz ? (g::cfg.side_monitors_half_hz_btb_only ? "BTB only" : "ON") : "OFF").c_str(), selected_row == row_count++);

@@ -326,12 +326,16 @@ namespace dx {
     {
         float angle = 0.0;
         auto main_menu_camera_tweak = glm::identity<M4>();
-        if (rbr::is_rendering()) {
+        if (rbr::is_rendering() && g::cfg.cameras[tgt].has_value()) {
             if (rbr::get_game_mode() == GameMode::MainMenu) {
                 // The main menu camera looks weird. This is an attempt to make it look like normal.
                 main_menu_camera_tweak = glm::translate(glm::mat4x4(1.0f), glm::vec3(0, -1.5f, 2.0f)) * glm::mat4_cast(glm::angleAxis(glm::radians(-20.0f), glm::vec3 { 1, 0, 0 }));
             }
-            angle = static_cast<float>(g::calculated_screen_angle[tgt]);
+
+            if (tgt != RenderTarget::Primary) {
+                angle = glm::radians(static_cast<float>(g::cfg.screen_setup.side_angle));
+            }
+
             angle += static_cast<float>(glm::radians(g::cfg.cameras[tgt]->angle_adjustment));
             if (tgt == RenderTarget::Right) {
                 angle = -angle;
@@ -367,7 +371,7 @@ namespace dx {
                     const auto mvp_left = glm::transpose(g::projection_matrix[RenderTarget::Left] * get_rotation_matrix(RenderTarget::Left) * mv);
                     ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, glm::value_ptr(mvp_left), Vector4fCount);
 
-                    const auto mvp_right = glm::transpose(g::projection_matrix[RenderTarget::Left] * get_rotation_matrix(RenderTarget::Right) * mv);
+                    const auto mvp_right = glm::transpose(g::projection_matrix[RenderTarget::Right] * get_rotation_matrix(RenderTarget::Right) * mv);
                     ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, glm::value_ptr(mvp_right), Vector4fCount);
                 }
                 return ret;
@@ -391,8 +395,11 @@ namespace dx {
     HRESULT __stdcall SetTransform(IDirect3DDevice9* This, D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix)
     {
         if (rbr::is_rendering() && State == D3DTS_PROJECTION) {
-            shader::current_projection_matrix = m4_from_d3d(*pMatrix);
-            shader::current_projection_matrix_inverse = glm::inverse(shader::current_projection_matrix);
+            const auto projection = m4_from_d3d(*pMatrix);
+            if (projection != shader::current_projection_matrix) {
+                shader::current_projection_matrix = projection;
+                shader::current_projection_matrix_inverse = glm::inverse(projection);
+            }
 
             const auto tgt = g::current_render_target.value_or(RenderTarget::Primary);
             fixedfunction::current_projection_matrix[tgt] = d3d_from_m4(g::projection_matrix[tgt]);

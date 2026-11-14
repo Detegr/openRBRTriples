@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <sstream>
@@ -29,12 +31,12 @@ struct CameraConfig {
     glm::ivec4 extent;
     glm::ivec2 crop;
     double angle_adjustment;
-    double fov_adjustment;
-    double horizon_adjustment;
+    double bezel_x = 0.0;
+    double bezel_y = 0.0;
 
     bool operator==(const CameraConfig& rhs) const
     {
-        return extent == rhs.extent && crop == rhs.crop && angle_adjustment == rhs.angle_adjustment && fov_adjustment == rhs.fov_adjustment && horizon_adjustment == rhs.horizon_adjustment;
+        return extent == rhs.extent && crop == rhs.crop && angle_adjustment == rhs.angle_adjustment && bezel_x == rhs.bezel_x && bezel_y == rhs.bezel_y;
     }
 
     constexpr int& x() { return extent.x; }
@@ -47,6 +49,36 @@ struct CameraConfig {
     constexpr const int& h() const { return extent[3]; }
 };
 
+struct ScreenSetup {
+    double monitor_width;
+    double eye_distance;
+    double side_angle;
+
+    bool operator==(const ScreenSetup& rhs) const = default;
+
+    ScreenSetup clamped()
+    {
+        return ScreenSetup {
+            .monitor_width = std::max(1.0, monitor_width),
+            .eye_distance = std::max(1.0, eye_distance),
+            .side_angle = std::clamp(side_angle, 0.0, 80.0),
+        };
+    }
+
+    static ScreenSetup from_fov(double monitor_width, double aspect, double vertical_fov_rad)
+    {
+        const double half_w = std::tan(vertical_fov_rad / 2.0) * aspect;
+
+        auto ret = ScreenSetup {
+            .monitor_width = monitor_width,
+            .eye_distance = monitor_width / (2.0 * half_w),
+            .side_angle = 2.0 * std::atan(half_w) * 180.0 / std::numbers::pi,
+        };
+
+        return ret.clamped();
+    }
+};
+
 struct Config {
     std::vector<std::optional<CameraConfig>> cameras;
     std::vector<std::reference_wrapper<std::optional<CameraConfig>>> valid_cameras;
@@ -55,6 +87,16 @@ struct Config {
     bool side_monitors_half_hz_btb_only = true;
     std::optional<float> horizon_adjustment = std::nullopt;
     bool multiview_rendering = true;
+    ScreenSetup screen_setup;
+    bool needs_legacy_conversion = false;
+
+    void convert_from_legacy_fov(float vertical_fov_rad)
+    {
+        const auto& primary = *cameras[Primary];
+        const double aspect = static_cast<double>(primary.w()) / static_cast<double>(primary.h());
+        screen_setup = ScreenSetup::from_fov(screen_setup.monitor_width, aspect, vertical_fov_rad);
+        needs_legacy_conversion = false;
+    }
 
     Config& operator=(const Config& rhs)
     {
@@ -65,6 +107,8 @@ struct Config {
         side_monitors_half_hz = rhs.side_monitors_half_hz;
         side_monitors_half_hz_btb_only = rhs.side_monitors_half_hz_btb_only;
         multiview_rendering = rhs.multiview_rendering;
+        needs_legacy_conversion = rhs.needs_legacy_conversion;
+        screen_setup = rhs.screen_setup;
         return *this;
     }
 
@@ -74,7 +118,8 @@ struct Config {
             && aa_center_screen_only == rhs.aa_center_screen_only
             && side_monitors_half_hz == rhs.side_monitors_half_hz
             && side_monitors_half_hz_btb_only == rhs.side_monitors_half_hz_btb_only
-            && multiview_rendering == rhs.multiview_rendering;
+            && multiview_rendering == rhs.multiview_rendering
+            && screen_setup == rhs.screen_setup;
     }
 
     bool write(const std::filesystem::path& path) const
@@ -95,8 +140,8 @@ struct Config {
                     { "cropx", cam.crop.x },
                     { "cropy", cam.crop.y },
                     { "angle", cam.angle_adjustment },
-                    { "fov", cam.fov_adjustment },
-                    { "horizon", cam.horizon_adjustment },
+                    { "bezel_x", cam.bezel_x },
+                    { "bezel_y", cam.bezel_y },
                 };
                 if (i == Primary)
                     cams.insert_or_assign("center", data);
@@ -112,6 +157,11 @@ struct Config {
             { "side_monitors_half_hz_btb_only", side_monitors_half_hz_btb_only },
             { "multiview_rendering", multiview_rendering },
             { "screen", cams },
+            { "screen_setup", toml::table {
+                                  { "monitor_width", screen_setup.monitor_width },
+                                  { "eye_distance", screen_setup.eye_distance },
+                                  { "side_angle", screen_setup.side_angle },
+                              } },
         };
 
         f << out;
@@ -134,8 +184,24 @@ struct Config {
             extent,
             crop,
             tbl["angle"].value_or(0.0),
-            tbl["fov"].value_or(0.0),
-            tbl["horizon"].value_or(0.0),
+            tbl["bezel_x"].value_or(0.0),
+            tbl["bezel_y"].value_or(0.0),
+        };
+    }
+
+    // A config with only the center screen, parsed like a config file so that the defaults come from one place
+    static toml::table default_toml(glm::ivec4 extent)
+    {
+        return toml::table {
+            { "screen", toml::table {
+                            { "center", toml::table {
+                                            { "x", extent[0] },
+                                            { "y", extent[1] },
+                                            { "w", extent[2] },
+                                            { "h", extent[3] },
+                                        } },
+                        } },
+            { "screen_setup", toml::table {} },
         };
     }
 
@@ -144,26 +210,21 @@ struct Config {
         toml::table parsed;
         auto cfg = Config {};
 
-        if (!std::filesystem::exists(path)) {
-            cfg.cameras.emplace_back(CameraConfig {
-                defaultExtent,
-                { 0, 0 },
-                0, 0 });
-            if (!cfg.write(path)) {
-                MessageBoxA(nullptr, "Could not write openRBRTriples.toml", "Error", MB_OK);
-            }
-            return cfg;
+        const bool file_exists = std::filesystem::exists(path);
+        if (!file_exists) {
+            parsed = default_toml(defaultExtent);
         } else {
             try {
                 parsed = toml::parse_file(path.c_str());
             } catch (const toml::parse_error& e) {
                 MessageBoxA(nullptr, std::format("Failed to parse openRBRTriples.toml: {}. Please check the syntax.", e.what()).c_str(), "Parse error", MB_OK);
-                return cfg;
+                parsed = default_toml(defaultExtent);
             }
         }
+
         if (parsed.size() == 0) {
             MessageBoxA(nullptr, "openRBRTriples.toml is empty, continuing with default config.", "Parse error", MB_OK);
-            return cfg;
+            parsed = default_toml(defaultExtent);
         }
 
         auto cameras = parsed["screen"];
@@ -201,15 +262,27 @@ struct Config {
         cfg.side_monitors_half_hz_btb_only = parsed["side_monitors_half_hz_btb_only"].value_or(true);
         cfg.multiview_rendering = parsed["multiview_rendering"].value_or(true);
 
+        const auto screen_setup = parsed["screen_setup"];
+        cfg.needs_legacy_conversion = !screen_setup.is_table();
+        cfg.screen_setup = ScreenSetup {
+            .monitor_width = screen_setup["monitor_width"].value_or(597.0),
+            .eye_distance = screen_setup["eye_distance"].value_or(600.0),
+            .side_angle = screen_setup["side_angle"].value_or(45.0),
+        }.clamped();
+
         if (cfg.cameras.empty()) {
             cfg.cameras.emplace_back(CameraConfig {
                 defaultExtent,
                 { 0, 0 },
-                0, 0, 0 });
+                0 });
         }
 
         cfg.valid_cameras = cfg.cameras | std::views::filter([](const auto& cam) { return cam.has_value(); }) | std::ranges::to<std::vector<std::reference_wrapper<std::optional<CameraConfig>>>>();
         std::sort(cfg.valid_cameras.begin(), cfg.valid_cameras.end(), [](auto& a, auto& b) { return a.get()->x() < b.get()->x(); });
+
+        if (!file_exists && !cfg.write(path)) {
+            MessageBoxA(nullptr, "Could not write openRBRTriples.toml", "Error", MB_OK);
+        }
 
         return cfg;
     }
