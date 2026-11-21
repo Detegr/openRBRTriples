@@ -19,6 +19,8 @@ namespace g {
     static uint32_t current_stage_id;
     static uint32_t current_camera_id;
     static bool is_rendering;
+    static bool skip_cube_map;
+    static bool is_rendering_cube_map;
 }
 
 namespace rbr {
@@ -60,6 +62,7 @@ namespace rbr {
     static uintptr_t RENDER_FUNCTION_ADDR = get_address(0x47E1E0);
     static uintptr_t CAR_INFO_ADDR = get_address(0x165FC68);
     static uintptr_t HEDGEHOG_RENDER_ADDR = 0x100674e0;
+    static uintptr_t RENDER_CUBE_MAP_ADDR = 0x10069cf0;
     static uintptr_t* GAME_MODE_EXT_2_PTR = reinterpret_cast<uintptr_t*>(get_address(0x007EA678));
 
     using ChangeCameraFn = void(__thiscall*)(void* p, int cameraType, uint32_t a);
@@ -93,6 +96,22 @@ namespace rbr {
     bool is_loading_btb_stage()
     {
         return is_on_btb_stage() && g::game_mode == GameMode::Loading;
+    }
+
+    bool is_rendering_cube_map()
+    {
+        return g::is_rendering_cube_map;
+    }
+
+    void __attribute__((regparm(1))) render_cube_map(void* world)
+    {
+        if (g::skip_cube_map) {
+            return;
+        }
+
+        g::is_rendering_cube_map = true;
+        g::hooks::render_cube_map.call(world);
+        g::is_rendering_cube_map = false;
     }
 
     bool is_rendering()
@@ -298,6 +317,7 @@ namespace rbr {
 
         if (!g::hooks::hedgehog_render.call) {
             g::hooks::hedgehog_render = Hook(*reinterpret_cast<decltype(hedgehog_render)*>(get_hedgehog_address(HEDGEHOG_RENDER_ADDR)), hedgehog_render);
+            g::hooks::render_cube_map = Hook(reinterpret_cast<decltype(render_cube_map)*>(get_hedgehog_address(RENDER_CUBE_MAP_ADDR)), &render_cube_map);
         }
 
         static bool fenceFixApplied = false;
@@ -377,6 +397,7 @@ namespace rbr {
         static RenderTarget render_target_to_skip = RenderTarget::Left;
 
         g::is_rendering = true;
+        g::skip_cube_map = false;
 
         if (g::cfg.multiview_rendering) {
             dx::set_render_target(RenderTarget::Primary, true);
@@ -395,6 +416,7 @@ namespace rbr {
 
                 dx::set_render_target(static_cast<RenderTarget>(i));
                 g::hooks::render.call(p);
+                g::skip_cube_map = true; // Render once per frame
             };
         }
 

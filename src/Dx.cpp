@@ -360,6 +360,15 @@ namespace dx {
             shader->Release();
 
         auto reg = g::cfg.multiview_rendering ? StartRegister + g::base_shader_data_end_register : StartRegister;
+        if (rbr::is_rendering_cube_map()) {
+            // The environment cube map faces must be rendered with the game's own matrices
+            auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, pConstantData, Vector4fCount);
+            if (g::cfg.multiview_rendering && is_base_shader && Vector4fCount == 4 && (StartRegister == 0 || StartRegister == 20)) {
+                ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg, pConstantData, Vector4fCount);
+                ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4, pConstantData, Vector4fCount);
+            }
+            return ret;
+        }
         if (is_base_shader && Vector4fCount == 4) {
             if (StartRegister == 0) {
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
@@ -394,6 +403,11 @@ namespace dx {
 
     HRESULT __stdcall SetTransform(IDirect3DDevice9* This, D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix)
     {
+        if (rbr::is_rendering_cube_map()) {
+            // Use the game's own matrices for the environment cube map faces, see SetVertexShaderConstantF
+            return g::hooks::set_transform.call(g::d3d_dev, State, pMatrix);
+        }
+
         if (rbr::is_rendering() && State == D3DTS_PROJECTION) {
             const auto projection = m4_from_d3d(*pMatrix);
             if (projection != shader::current_projection_matrix) {
