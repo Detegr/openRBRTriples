@@ -399,7 +399,7 @@ namespace rbr {
         g::is_rendering = true;
         g::skip_cube_map = false;
 
-        if (g::cfg.multiview_rendering) {
+        if (dx::is_using_multiview_rendering()) {
             dx::set_render_target(RenderTarget::Primary, true);
             g::hooks::render.call(p);
         } else {
@@ -428,7 +428,7 @@ namespace rbr {
     void __fastcall hedgehog_render(void* world, void* edx)
     {
         (void)edx;
-        if (g::cfg.multiview_rendering) {
+        if (dx::is_using_multiview_rendering()) {
             hedgehog::cull_all_screens(world);
         } else {
             hedgehog::cull_current_screen(world);

@@ -145,13 +145,13 @@ namespace hedgehog {
     {
         auto* world = static_cast<CHH_World*>(p);
         if (auto cam = get_cull_camera(world); cam) {
-            constexpr auto screen_count = 3; // TODO
+            const auto& views = dx::multiview_targets;
 
-            PlaneSet sets[screen_count];
-            for (int s = 0; s < screen_count; ++s)
-                sets[s] = make_world_planes(cam, clip_matrix(static_cast<RenderTarget>(s)));
+            PlaneSet sets[std::size(dx::screen_targets)];
+            for (size_t s = 0; s < views.size(); ++s)
+                sets[s] = make_world_planes(cam, clip_matrix(views[s]));
 
-            cull_union(world->visibility_manager, sets, screen_count);
+            cull_union(world->visibility_manager, sets, static_cast<int>(views.size()));
         }
     }
 

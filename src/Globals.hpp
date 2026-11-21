@@ -43,7 +43,7 @@ namespace g {
     // Pointer to hooked D3D device. Used for everything graphics related.
     extern IDirect3DDevice9* d3d_dev;
 
-    // TODO
+    // Custom functions over the D3D9 device implemented in DXVK
     extern IDirect3DExtensions9* d3d_dxvk;
 
     // Current render target, if any

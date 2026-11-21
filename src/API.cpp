@@ -42,7 +42,7 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
 {
     if (ops & GET_VIEW_INFO) {
         // Value must be a pointer to an array of ViewInfo pointers.
-        // With multiview rendering the array must have an entry for each view (usually 3)
+        // With multiview rendering the array must have one entry per multiview layer, in layer order: center, left, right
         auto req = reinterpret_cast<ViewInfo**>(value);
         if (!req) [[unlikely]] {
             return -1;
@@ -52,9 +52,8 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
             return -2;
         }
 
-        const auto multiview = g::cfg.multiview_rendering;
         const auto target = g::current_render_target.value_or(RenderTarget::Primary);
-        if (!multiview && target > RenderTarget::Right) [[unlikely]] {
+        if (!dx::is_using_multiview_rendering() && target > RenderTarget::Right) [[unlikely]] {
             return -3;
         }
 
@@ -73,11 +72,12 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
             memcpy(info->view, &d3d_view, sizeof(D3DMATRIX));
         };
 
-        if (multiview) {
-            for (const auto tgt : { RenderTarget::Primary, RenderTarget::Left, RenderTarget::Right }) {
-                fill(req[tgt], tgt);
+        if (dx::is_using_multiview_rendering()) {
+            const auto& views = dx::multiview_targets;
+            for (size_t k = 0; k < views.size(); ++k) {
+                fill(req[k], views[k]);
             }
-            return 3;
+            return static_cast<int64_t>(views.size());
         }
 
         fill(req[0], target);

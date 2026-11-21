@@ -1,8 +1,10 @@
 #pragma once
 
+#include "Globals.hpp"
 #include "RenderTarget.hpp"
 #include "UI.hpp"
 #include <d3d9.h>
+#include <vector>
 
 namespace dx {
     constexpr auto D3DTS_VIEW_LEFT = D3DTS_WORLDMATRIX(10);
@@ -10,6 +12,10 @@ namespace dx {
     constexpr auto D3DTS_VIEW_RIGHT = D3DTS_WORLDMATRIX(12);
     constexpr auto D3DTS_PROJECTION_RIGHT = D3DTS_WORLDMATRIX(13);
 
+    constexpr RenderTarget screen_targets[] = { RenderTarget::Primary, RenderTarget::Left, RenderTarget::Right };
+    inline std::vector<RenderTarget> multiview_targets;
+    inline bool is_using_multiview_rendering() { return g::cfg.multiview_rendering && multiview_targets.size() > 1; }
+    uint32_t multiview_layer(RenderTarget tgt);
     bool add_vertex_shader(IDirect3DVertexShader9* shader);
     void set_render_target(RenderTarget tgt, bool clear = true);
     M4 get_rotation_matrix(RenderTarget tgt);
