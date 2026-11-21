@@ -24,14 +24,70 @@ extern "C" __declspec(dllexport) IPlugin* RBR_CreatePlugin(IRBRGame* game)
 enum ApiOperations : uint64_t {
     API_VERSION = 0x0,
     NOTIFY_VERTEX_SHADER = 0x1,
+    GET_VIEW_INFO = 0x2,
+};
+
+// One view rendered by the current draw
+struct ViewInfo {
+    uint32_t target; // RenderTarget of this view
+    uint32_t width;
+    uint32_t height;
+
+    // Each is memcpy'd contents of a D3DMATRIX
+    float projection[16];
+    float view[16]; // Game view space -> screen transform
 };
 
 extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, uint64_t value)
 {
+    if (ops & GET_VIEW_INFO) {
+        // Value must be a pointer to an array of ViewInfo pointers.
+        // With multiview rendering the array must have an entry for each view (usually 3)
+        auto req = reinterpret_cast<ViewInfo**>(value);
+        if (!req) [[unlikely]] {
+            return -1;
+        }
+
+        if (!rbr::is_rendering() || rbr::is_rendering_cube_map() || !g::cfg.cameras[Primary].has_value()) [[unlikely]] {
+            return -2;
+        }
+
+        const auto multiview = g::cfg.multiview_rendering;
+        const auto target = g::current_render_target.value_or(RenderTarget::Primary);
+        if (!multiview && target > RenderTarget::Right) [[unlikely]] {
+            return -3;
+        }
+
+        // All render targets are the size of the primary screen
+        const auto& primary = *g::cfg.cameras[Primary];
+
+        const auto fill = [&](ViewInfo* info, RenderTarget tgt) {
+            info->target = static_cast<uint32_t>(tgt);
+            info->width = static_cast<uint32_t>(primary.w());
+            info->height = static_cast<uint32_t>(primary.h());
+
+            const auto d3d_proj = d3d_from_m4(g::projection_matrix[tgt]);
+            const auto d3d_view = d3d_from_m4(dx::get_rotation_matrix(tgt));
+
+            memcpy(info->projection, &d3d_proj, sizeof(D3DMATRIX));
+            memcpy(info->view, &d3d_view, sizeof(D3DMATRIX));
+        };
+
+        if (multiview) {
+            for (const auto tgt : { RenderTarget::Primary, RenderTarget::Left, RenderTarget::Right }) {
+                fill(req[tgt], tgt);
+            }
+            return 3;
+        }
+
+        fill(req[0], target);
+        return 1;
+    }
+
     dbg(std::format("Exec: {} {}", (uint64_t)ops, value));
 
     if (ops == API_VERSION) {
-        return 2;
+        return 3;
     }
 
     if (ops & NOTIFY_VERTEX_SHADER) {
