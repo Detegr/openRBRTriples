@@ -88,16 +88,6 @@ namespace rbr {
         return g::game_mode;
     }
 
-    bool is_on_btb_stage()
-    {
-        return g::btb_track_status_ptr && *g::btb_track_status_ptr == 1;
-    }
-
-    bool is_loading_btb_stage()
-    {
-        return is_on_btb_stage() && g::game_mode == GameMode::Loading;
-    }
-
     bool is_rendering_cube_map()
     {
         return g::is_rendering_cube_map;
@@ -409,9 +399,7 @@ namespace rbr {
                 }
 
                 if (g::cfg.side_monitors_half_hz && i == render_target_to_skip) {
-                    if (!g::cfg.side_monitors_half_hz_btb_only || (g::cfg.side_monitors_half_hz_btb_only && rbr::is_on_btb_stage())) {
-                        continue;
-                    }
+                    continue;
                 }
 
                 dx::set_render_target(static_cast<RenderTarget>(i));
@@ -434,13 +422,6 @@ namespace rbr {
             hedgehog::cull_current_screen(world);
         }
         g::hooks::hedgehog_render.call(world, edx);
-    }
-}
-
-namespace rbr_rx {
-    bool is_loaded()
-    {
-        return reinterpret_cast<uintptr_t>(g::btb_track_status_ptr) != TRACK_STATUS_OFFSET;
     }
 }
 

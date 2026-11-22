@@ -27,8 +27,6 @@ namespace rbr {
     uintptr_t get_render_function_addr();
 
     GameMode get_game_mode();
-    bool is_on_btb_stage();
-    bool is_loading_btb_stage();
     bool is_rendering();
     bool is_using_cockpit_camera();
     bool is_rendering_cube_map();
@@ -41,12 +39,6 @@ namespace rbr {
     void __fastcall render(void* p);
     void __fastcall hedgehog_render(void* world, void* edx);
     void __attribute__((regparm(1))) render_cube_map(void* world);
-}
-
-namespace rbr_rx {
-    constexpr uintptr_t DEVICE_VTABLE_OFFSET = 0x4f56c;
-    constexpr uintptr_t TRACK_STATUS_OFFSET = 0x608d0;
-    bool is_loaded();
 }
 
 namespace rbrhud {

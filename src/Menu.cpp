@@ -43,36 +43,14 @@ void Toggle(int& value)
 
 void toggle_side_monitor_setting(bool forward)
 {
-    if (g::cfg.side_monitors_half_hz) {
-        if (g::cfg.side_monitors_half_hz_btb_only) {
-            if (forward) {
-                g::cfg.side_monitors_half_hz_btb_only = false;
-            } else {
-                g::cfg.side_monitors_half_hz = false;
-                g::cfg.side_monitors_half_hz_btb_only = false;
-            }
-        } else {
-            if (forward) {
-                g::cfg.side_monitors_half_hz = false;
-            } else {
-                g::cfg.side_monitors_half_hz_btb_only = true;
-            }
-        }
-    } else {
-        if (forward) {
-            g::cfg.side_monitors_half_hz_btb_only = true;
-            g::cfg.side_monitors_half_hz = true;
-        } else {
-            g::cfg.side_monitors_half_hz_btb_only = false;
-            g::cfg.side_monitors_half_hz = true;
-        }
-    }
+    (void)forward;
+    g::cfg.side_monitors_half_hz = !g::cfg.side_monitors_half_hz;
 }
 
 // clang-format off
 static class Menu main_menu = { "openRBRTriples", {
-  { .text = [] { return std::format("Run side monitors with half FPS: {}", g::cfg.side_monitors_half_hz ? (g::cfg.side_monitors_half_hz_btb_only ? "BTB only" : "ON") : "OFF"); },
-    .long_text = {"For better performance it is recommended to enable this setting", "at least for BTB stages."},
+  { .text = [] { return std::format("Run side monitors with half FPS: {}", g::cfg.side_monitors_half_hz ? "ON" : "OFF"); },
+    .long_text = {"Renders the left and right monitors on alternate frames for better performance.", "Has no effect with multiview rendering."},
     .menu_color = IRBRGame::EMenuColors::MENU_TEXT,
     .position = Menu::menu_items_start_pos,
     .left_action = [] { toggle_side_monitor_setting(false); },

@@ -49,8 +49,6 @@ namespace g {
     // Current render target, if any
     extern std::optional<RenderTarget> current_render_target;
 
-    // Pointer to BTB track status information. Non-zero if a BTB stage is loaded.
-    extern uint8_t* btb_track_status_ptr;
 
     // Custom projection matrix used by the plugin
     extern M4 projection_matrix[3];
@@ -75,8 +73,6 @@ namespace g {
         extern Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShaderConstantF)> set_vertex_shader_constant_f;
         extern Hook<decltype(IDirect3DDevice9Vtbl::SetTransform)> set_transform;
         extern Hook<decltype(IDirect3DDevice9Vtbl::Present)> present;
-        extern Hook<decltype(IDirect3DDevice9Vtbl::SetRenderTarget)> btb_set_render_target;
-        extern Hook<decltype(IDirect3DDevice9Vtbl::DrawPrimitive)> draw_primitive;
         extern Hook<decltype(IDirect3DDevice9Vtbl::CreateVertexShader)> create_vertex_shader;
         extern Hook<decltype(IDirect3DDevice9Vtbl::GetVertexShader)> get_vertex_shader;
         extern Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShader)> set_vertex_shader;

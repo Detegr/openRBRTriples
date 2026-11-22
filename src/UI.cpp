@@ -210,7 +210,7 @@ namespace ui {
         ImGui::Selectable(std::format("Side monitor angle {:.1f} deg", g::cfg.screen_setup.side_angle).c_str(), selected_row == row_count++);
 
         ImGui::Selectable(std::format("Horizon adjustment (car and camera specific) {:.3f}", g::cfg.horizon_adjustment.value_or(0.0f)).c_str(), selected_row == row_count++);
-        ImGui::Selectable(std::format("Run side monitors with half FPS: {}", g::cfg.side_monitors_half_hz ? (g::cfg.side_monitors_half_hz_btb_only ? "BTB only" : "ON") : "OFF").c_str(), selected_row == row_count++);
+        ImGui::Selectable(std::format("Run side monitors with half FPS: {}", g::cfg.side_monitors_half_hz ? "ON" : "OFF").c_str(), selected_row == row_count++);
 
         {
             const bool disable = g::cfg == g::saved_cfg && !horizon_adjustment_changed;

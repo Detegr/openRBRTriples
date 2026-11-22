@@ -13,7 +13,6 @@ namespace g {
     IDirect3DExtensions9* d3d_dxvk;
     std::vector<IDirect3DVertexShader9*> base_game_shaders;
     std::optional<RenderTarget> current_render_target;
-    uint8_t* btb_track_status_ptr;
     M4 projection_matrix[3];
     bool reverse_z;
     IDirect3DSwapChain9* swapchain;
@@ -27,8 +26,6 @@ namespace g {
         Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShaderConstantF)> set_vertex_shader_constant_f;
         Hook<decltype(IDirect3DDevice9Vtbl::SetTransform)> set_transform;
         Hook<decltype(IDirect3DDevice9Vtbl::Present)> present;
-        Hook<decltype(IDirect3DDevice9Vtbl::SetRenderTarget)> btb_set_render_target;
-        Hook<decltype(IDirect3DDevice9Vtbl::DrawPrimitive)> draw_primitive;
         Hook<decltype(IDirect3DDevice9Vtbl::CreateVertexShader)> create_vertex_shader;
         Hook<decltype(IDirect3DDevice9Vtbl::GetVertexShader)> get_vertex_shader;
         Hook<decltype(IDirect3DDevice9Vtbl::SetVertexShader)> set_vertex_shader;

@@ -25,8 +25,6 @@ namespace g {
     static std::vector<IDirect3DVertexShader9*> external_multiview_shaders;
     static int failed_multiview_base_game_shaders;
     static int failed_multiview_external_shaders;
-    static int failed_multiview_btb_shaders;
-    static int failed_multiview_btb_shader_optimizations;
 }
 
 namespace dx {
@@ -368,31 +366,18 @@ namespace dx {
 
     HRESULT __stdcall SetVertexShaderConstantF(IDirect3DDevice9* This, UINT StartRegister, const float* pConstantData, UINT Vector4fCount)
     {
-        IDirect3DVertexShader9* shader;
-        if (auto ret = g::d3d_dev->GetVertexShader(&shader); ret != D3D_OK) {
-            dbg("Could not get vertex shader");
-            return ret;
-        }
-
-        auto is_base_shader = true;
-        if (rbr::is_on_btb_stage()) {
-            is_base_shader = std::find(g::base_game_shaders.cbegin(), g::base_game_shaders.cend(), shader) != g::base_game_shaders.end();
-        }
-        if (shader)
-            shader->Release();
-
         auto reg = is_using_multiview_rendering() ? StartRegister + g::base_shader_data_end_register : StartRegister;
         if (rbr::is_rendering_cube_map()) {
             // The environment cube map faces must be rendered with the game's own matrices
             auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, pConstantData, Vector4fCount);
-            if (is_using_multiview_rendering() && is_base_shader && Vector4fCount == 4 && (StartRegister == 0 || StartRegister == 20)) {
+            if (is_using_multiview_rendering() && Vector4fCount == 4 && (StartRegister == 0 || StartRegister == 20)) {
                 for (size_t k = 1; k < multiview_targets.size(); ++k) {
                     ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4 * (k - 1), pConstantData, Vector4fCount);
                 }
             }
             return ret;
         }
-        if (is_base_shader && Vector4fCount == 4) {
+        if (Vector4fCount == 4) {
             if (StartRegister == 0) {
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
                 const auto mv = shader::current_projection_matrix_inverse * orig;
@@ -473,36 +458,6 @@ namespace dx {
         return g::hooks::set_transform.call(g::d3d_dev, State, pMatrix);
     }
 
-    HRESULT __stdcall BTB_SetRenderTarget(IDirect3DDevice9* This, DWORD RenderTargetIndex, IDirect3DSurface9* pRenderTarget)
-    {
-        // This was found purely by luck after testing all kinds of things.
-        // For some reason, if this call is called with the original This pointer (from RBRRX)
-        // plugins switching the render target (i.e. RBRHUD) will cause the stage geometry
-        // to not be rendered at all. Routing the call to the D3D device created by openRBRTriples,
-        // it seems to work correctly.
-        return g::d3d_dev->SetRenderTarget(RenderTargetIndex, pRenderTarget);
-    }
-
-    HRESULT __stdcall DrawPrimitive(IDirect3DDevice9* This, D3DPRIMITIVETYPE PrimitiveType, UINT StartVertex, UINT PrimitiveCount)
-    {
-        if (rbr::is_on_btb_stage()) {
-            IDirect3DVertexShader9* shader;
-            g::d3d_dev->GetVertexShader(&shader);
-
-            if (shader) {
-                // Shader #39 causes strange "shadows" on BTB stages
-                // Probably some projection matrix issue, but changing the projection matrix like
-                // we do normally had no effect, so on BTB stages we just won't draw this primitive with this shader.
-                auto should_skip_drawing = shader == g::base_game_shaders[39];
-                shader->Release();
-                if (should_skip_drawing) {
-                    return 0;
-                }
-            }
-        }
-        return g::hooks::draw_primitive.call(This, PrimitiveType, StartVertex, PrimitiveCount);
-    }
-
     HRESULT __stdcall CreateDevice(
         IDirect3D9* This,
         UINT Adapter,
@@ -553,7 +508,6 @@ namespace dx {
             g::hooks::create_vertex_shader = Hook(devvtbl->CreateVertexShader, CreateVertexShader);
             g::hooks::get_vertex_shader = Hook(devvtbl->GetVertexShader, GetVertexShader);
             g::hooks::set_vertex_shader = Hook(devvtbl->SetVertexShader, SetVertexShader);
-            g::hooks::draw_primitive = Hook(devvtbl->DrawPrimitive, DrawPrimitive);
         } catch (const std::runtime_error& e) {
             dbg(e.what());
             MessageBoxA(hFocusWindow, e.what(), "Hooking failed", MB_OK);
@@ -605,21 +559,6 @@ namespace dx {
         if (FAILED(ret)) {
             dbg("D3D initialization failed: CreateAdditionalSwapChain");
             return ret;
-        }
-
-        // Initialize RBR pointers here, as it's too early to do this in the plugin constructor
-        auto handle = GetModuleHandle("Plugins\\rbr_rx.dll");
-        if (handle) {
-            auto rx_addr = reinterpret_cast<uintptr_t>(handle);
-            g::btb_track_status_ptr = reinterpret_cast<uint8_t*>(rx_addr + rbr_rx::TRACK_STATUS_OFFSET);
-
-            IDirect3DDevice9Vtbl* rbrrxdev = reinterpret_cast<IDirect3DDevice9Vtbl*>(rx_addr + rbr_rx::DEVICE_VTABLE_OFFSET);
-            try {
-                g::hooks::btb_set_render_target = Hook(rbrrxdev->SetRenderTarget, BTB_SetRenderTarget);
-            } catch (const std::runtime_error& e) {
-                dbg(e.what());
-                MessageBoxA(hFocusWindow, e.what(), "Hooking failed", MB_OK);
-            }
         }
 
         g::wndproc = reinterpret_cast<WNDPROC>(rbr::get_wndproc_addr());

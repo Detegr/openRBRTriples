@@ -83,8 +83,7 @@ struct Config {
     std::vector<std::optional<CameraConfig>> cameras;
     std::vector<std::reference_wrapper<std::optional<CameraConfig>>> valid_cameras;
     bool aa_center_screen_only = true;
-    bool side_monitors_half_hz = true;
-    bool side_monitors_half_hz_btb_only = true;
+    bool side_monitors_half_hz = false;
     std::optional<float> horizon_adjustment = std::nullopt;
     bool multiview_rendering = true;
     ScreenSetup screen_setup;
@@ -105,7 +104,6 @@ struct Config {
         std::sort(valid_cameras.begin(), valid_cameras.end(), [](auto& a, auto& b) { return a.get()->x() < b.get()->x(); });
         aa_center_screen_only = rhs.aa_center_screen_only;
         side_monitors_half_hz = rhs.side_monitors_half_hz;
-        side_monitors_half_hz_btb_only = rhs.side_monitors_half_hz_btb_only;
         multiview_rendering = rhs.multiview_rendering;
         needs_legacy_conversion = rhs.needs_legacy_conversion;
         screen_setup = rhs.screen_setup;
@@ -117,7 +115,6 @@ struct Config {
         return cameras == rhs.cameras
             && aa_center_screen_only == rhs.aa_center_screen_only
             && side_monitors_half_hz == rhs.side_monitors_half_hz
-            && side_monitors_half_hz_btb_only == rhs.side_monitors_half_hz_btb_only
             && multiview_rendering == rhs.multiview_rendering
             && screen_setup == rhs.screen_setup;
     }
@@ -154,7 +151,6 @@ struct Config {
         toml::table out {
             { "anti_alias_center_screen_only", aa_center_screen_only },
             { "side_monitors_half_hz", side_monitors_half_hz },
-            { "side_monitors_half_hz_btb_only", side_monitors_half_hz_btb_only },
             { "multiview_rendering", multiview_rendering },
             { "screen", cams },
             { "screen_setup", toml::table {
@@ -258,8 +254,8 @@ struct Config {
         }
 
         cfg.aa_center_screen_only = parsed["anti_alias_center_screen_only"].value_or(true);
-        cfg.side_monitors_half_hz = parsed["side_monitors_half_hz"].value_or(true);
-        cfg.side_monitors_half_hz_btb_only = parsed["side_monitors_half_hz_btb_only"].value_or(true);
+        // side_monitors_half_hz_btb_only of older configs limited the setting to BTB stages, which are no longer supported
+        cfg.side_monitors_half_hz = parsed["side_monitors_half_hz"].value_or(false) && !parsed["side_monitors_half_hz_btb_only"].value_or(false);
         cfg.multiview_rendering = parsed["multiview_rendering"].value_or(true);
 
         const auto screen_setup = parsed["screen_setup"];
