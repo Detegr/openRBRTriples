@@ -355,6 +355,17 @@ namespace dx {
         return glm::rotate(glm::identity<M4>(), angle, { 0, 1, 0 }) * main_menu_camera_tweak;
     }
 
+    M4 get_render_projection(RenderTarget tgt)
+    {
+        auto m = g::projection_matrix[tgt];
+        if (g::reverse_z) {
+            // z_ndc = A + B / z_view becomes 1 - z_ndc: A' = 1 - A, B' = -B
+            m[2][2] = 1.0f - m[2][2];
+            m[3][2] = -m[3][2];
+        }
+        return m;
+    }
+
     HRESULT __stdcall SetVertexShaderConstantF(IDirect3DDevice9* This, UINT StartRegister, const float* pConstantData, UINT Vector4fCount)
     {
         IDirect3DVertexShader9* shader;
@@ -385,14 +396,14 @@ namespace dx {
             if (StartRegister == 0) {
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
                 const auto mv = shader::current_projection_matrix_inverse * orig;
-                const auto mvp = glm::transpose(g::projection_matrix[RenderTarget::Primary] * get_rotation_matrix(RenderTarget::Primary) * mv);
+                const auto mvp = glm::transpose(get_render_projection(RenderTarget::Primary) * get_rotation_matrix(RenderTarget::Primary) * mv);
                 auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, glm::value_ptr(mvp), Vector4fCount);
 
                 if (is_using_multiview_rendering()) {
                     const auto& views = multiview_targets;
                     for (size_t k = 1; k < views.size(); ++k) {
                         const auto tgt = views[k];
-                        const auto mvp_extra = glm::transpose(g::projection_matrix[tgt] * get_rotation_matrix(tgt) * mv);
+                        const auto mvp_extra = glm::transpose(get_render_projection(tgt) * get_rotation_matrix(tgt) * mv);
                         ret |= g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, reg + 4 * (k - 1), glm::value_ptr(mvp_extra), Vector4fCount);
                     }
                 }
@@ -430,14 +441,14 @@ namespace dx {
             }
 
             const auto tgt = g::current_render_target.value_or(RenderTarget::Primary);
-            fixedfunction::current_projection_matrix[tgt] = d3d_from_m4(g::projection_matrix[tgt]);
+            fixedfunction::current_projection_matrix[tgt] = d3d_from_m4(get_render_projection(tgt));
             auto ret = g::hooks::set_transform.call(g::d3d_dev, State, &fixedfunction::current_projection_matrix[tgt]);
             if (is_using_multiview_rendering()) {
                 const auto& views = multiview_targets;
                 constexpr D3DTRANSFORMSTATETYPE slots[] = { D3DTS_PROJECTION_LEFT, D3DTS_PROJECTION_RIGHT };
                 for (size_t k = 1; k < views.size(); ++k) {
                     const auto extra = views[k];
-                    fixedfunction::current_projection_matrix[extra] = d3d_from_m4(g::projection_matrix[extra]);
+                    fixedfunction::current_projection_matrix[extra] = d3d_from_m4(get_render_projection(extra));
                     ret |= g::hooks::set_transform.call(g::d3d_dev, slots[k - 1], &fixedfunction::current_projection_matrix[extra]);
                 }
             }

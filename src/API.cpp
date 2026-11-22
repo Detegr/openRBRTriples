@@ -25,6 +25,7 @@ enum ApiOperations : uint64_t {
     API_VERSION = 0x0,
     NOTIFY_VERTEX_SHADER = 0x1,
     GET_VIEW_INFO = 0x2,
+    SET_REVERSE_Z = 0x40,
 };
 
 // One view rendered by the current draw
@@ -65,7 +66,7 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
             info->width = static_cast<uint32_t>(primary.w());
             info->height = static_cast<uint32_t>(primary.h());
 
-            const auto d3d_proj = d3d_from_m4(g::projection_matrix[tgt]);
+            const auto d3d_proj = d3d_from_m4(dx::get_render_projection(tgt));
             const auto d3d_view = d3d_from_m4(dx::get_rotation_matrix(tgt));
 
             memcpy(info->projection, &d3d_proj, sizeof(D3DMATRIX));
@@ -84,10 +85,15 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
         return 1;
     }
 
+    if (ops == SET_REVERSE_Z) {
+        g::reverse_z = value != 0;
+        return 0;
+    }
+
     dbg(std::format("Exec: {} {}", (uint64_t)ops, value));
 
     if (ops == API_VERSION) {
-        return 3;
+        return 4;
     }
 
     if (ops & NOTIFY_VERTEX_SHADER) {

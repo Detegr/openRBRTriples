@@ -55,6 +55,9 @@ namespace g {
     // Custom projection matrix used by the plugin
     extern M4 projection_matrix[3];
 
+    // RBRHUD renders the 3D world with a reverse-Z depth buffer, see the SET_REVERSE_Z API operation
+    extern bool reverse_z;
+
     // Swapchain used to render all windows into one
     extern IDirect3DSwapChain9* swapchain;
 
