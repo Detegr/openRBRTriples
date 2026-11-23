@@ -21,6 +21,7 @@ namespace g {
     static bool is_rendering;
     static bool skip_cube_map;
     static bool is_rendering_cube_map;
+    static bool is_rendering_car_shadow;
 }
 
 namespace rbr {
@@ -63,6 +64,7 @@ namespace rbr {
     static uintptr_t CAR_INFO_ADDR = get_address(0x165FC68);
     static uintptr_t HEDGEHOG_RENDER_ADDR = 0x100674e0;
     static uintptr_t RENDER_CUBE_MAP_ADDR = 0x10069cf0;
+    static uintptr_t RENDER_CAR_SHADOW_ADDR = 0x10068a40;
     static uintptr_t* GAME_MODE_EXT_2_PTR = reinterpret_cast<uintptr_t*>(get_address(0x007EA678));
 
     using ChangeCameraFn = void(__thiscall*)(void* p, int cameraType, uint32_t a);
@@ -102,6 +104,18 @@ namespace rbr {
         g::is_rendering_cube_map = true;
         g::hooks::render_cube_map.call(world);
         g::is_rendering_cube_map = false;
+    }
+
+    bool is_rendering_car_shadow()
+    {
+        return g::is_rendering_car_shadow;
+    }
+
+    void __attribute__((regparm(1))) render_car_shadow(void* world)
+    {
+        g::is_rendering_car_shadow = true;
+        g::hooks::render_car_shadow.call(world);
+        g::is_rendering_car_shadow = false;
     }
 
     bool is_rendering()
@@ -308,6 +322,7 @@ namespace rbr {
         if (!g::hooks::hedgehog_render.call) {
             g::hooks::hedgehog_render = Hook(*reinterpret_cast<decltype(hedgehog_render)*>(get_hedgehog_address(HEDGEHOG_RENDER_ADDR)), hedgehog_render);
             g::hooks::render_cube_map = Hook(reinterpret_cast<decltype(render_cube_map)*>(get_hedgehog_address(RENDER_CUBE_MAP_ADDR)), &render_cube_map);
+            g::hooks::render_car_shadow = Hook(reinterpret_cast<decltype(render_car_shadow)*>(get_hedgehog_address(RENDER_CAR_SHADOW_ADDR)), &render_car_shadow);
         }
 
         static bool fenceFixApplied = false;

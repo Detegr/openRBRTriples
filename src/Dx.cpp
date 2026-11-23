@@ -413,8 +413,23 @@ namespace dx {
 
     HRESULT __stdcall SetTransform(IDirect3DDevice9* This, D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix)
     {
+        constexpr D3DTRANSFORMSTATETYPE proj_slots[] = { D3DTS_PROJECTION_LEFT, D3DTS_PROJECTION_RIGHT };
+        constexpr D3DTRANSFORMSTATETYPE view_slots[] = { D3DTS_VIEW_LEFT, D3DTS_VIEW_RIGHT };
+
         if (rbr::is_rendering_cube_map()) {
             // Use the game's own matrices for the environment cube map faces, see SetVertexShaderConstantF
+            return g::hooks::set_transform.call(g::d3d_dev, State, pMatrix);
+        }
+
+        if (rbr::is_rendering_car_shadow()) {
+            // Use the game's own matrices for the car shadow
+            // Otherwise it'll end up as a quad floating on top of the car
+            if (is_using_multiview_rendering() && (State == D3DTS_PROJECTION || State == D3DTS_VIEW)) {
+                const auto& slots = State == D3DTS_PROJECTION ? proj_slots : view_slots;
+                for (size_t k = 1; k < multiview_targets.size(); ++k) {
+                    g::hooks::set_transform.call(g::d3d_dev, slots[k - 1], pMatrix);
+                }
+            }
             return g::hooks::set_transform.call(g::d3d_dev, State, pMatrix);
         }
 
@@ -430,11 +445,10 @@ namespace dx {
             auto ret = g::hooks::set_transform.call(g::d3d_dev, State, &fixedfunction::current_projection_matrix[tgt]);
             if (is_using_multiview_rendering()) {
                 const auto& views = multiview_targets;
-                constexpr D3DTRANSFORMSTATETYPE slots[] = { D3DTS_PROJECTION_LEFT, D3DTS_PROJECTION_RIGHT };
                 for (size_t k = 1; k < views.size(); ++k) {
                     const auto extra = views[k];
                     fixedfunction::current_projection_matrix[extra] = d3d_from_m4(get_render_projection(extra));
-                    ret |= g::hooks::set_transform.call(g::d3d_dev, slots[k - 1], &fixedfunction::current_projection_matrix[extra]);
+                    ret |= g::hooks::set_transform.call(g::d3d_dev, proj_slots[k - 1], &fixedfunction::current_projection_matrix[extra]);
                 }
             }
             return ret;
@@ -445,11 +459,10 @@ namespace dx {
             auto ret = g::hooks::set_transform.call(g::d3d_dev, State, &fixedfunction::current_view_matrix[tgt]);
             if (is_using_multiview_rendering()) {
                 const auto& views = multiview_targets;
-                constexpr D3DTRANSFORMSTATETYPE slots[] = { D3DTS_VIEW_LEFT, D3DTS_VIEW_RIGHT };
                 for (size_t k = 1; k < views.size(); ++k) {
                     const auto extra = views[k];
                     fixedfunction::current_view_matrix[extra] = d3d_from_m4(get_rotation_matrix(extra) * m);
-                    ret |= g::hooks::set_transform.call(g::d3d_dev, slots[k - 1], &fixedfunction::current_view_matrix[extra]);
+                    ret |= g::hooks::set_transform.call(g::d3d_dev, view_slots[k - 1], &fixedfunction::current_view_matrix[extra]);
                 }
             }
             return ret;

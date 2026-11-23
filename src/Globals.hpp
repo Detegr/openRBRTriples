@@ -83,6 +83,7 @@ namespace g {
         // HedgeHog functions
         extern Hook<decltype(&rbr::hedgehog_render)> hedgehog_render;
         extern Hook<decltype(&rbr::render_cube_map)> render_cube_map;
+        extern Hook<decltype(&rbr::render_car_shadow)> render_car_shadow;
     }
 
     extern struct nk_context* nk_context;

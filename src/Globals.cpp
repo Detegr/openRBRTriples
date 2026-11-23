@@ -36,6 +36,7 @@ namespace g {
         // HedgeHog functions
         Hook<decltype(&rbr::hedgehog_render)> hedgehog_render;
         Hook<decltype(&rbr::render_cube_map)> render_cube_map;
+        Hook<decltype(&rbr::render_car_shadow)> render_car_shadow;
     }
 
     struct nk_context* nk_context;

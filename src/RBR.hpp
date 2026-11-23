@@ -30,6 +30,7 @@ namespace rbr {
     bool is_rendering();
     bool is_using_cockpit_camera();
     bool is_rendering_cube_map();
+    bool is_rendering_car_shadow();
     uint32_t get_current_stage_id();
 
     float* update_current_camera_fov(uintptr_t p);
@@ -39,6 +40,7 @@ namespace rbr {
     void __fastcall render(void* p);
     void __fastcall hedgehog_render(void* world, void* edx);
     void __attribute__((regparm(1))) render_cube_map(void* world);
+    void __attribute__((regparm(1))) render_car_shadow(void* world);
 }
 
 namespace rbrhud {
