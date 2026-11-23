@@ -16,10 +16,10 @@ bool create_render_target(
     dbg(std::format("create_render_target: surface: {:x} depth_surface: {:x} fmt: {} depth_fmt: {} msaa: {} w: {} h: {}", (uintptr_t)surface, (uintptr_t)depth_stencil_surface, (int)fmt, (int)depth_stencil_fmt, (int)msaa, w, h));
     if (multiview_layers) {
         ret |= g::d3d_dxvk->CreateMultiViewRenderTarget(w, h, fmt, msaa, 0, false, surface, nullptr, multiview_layers);
-        ret |= g::d3d_dxvk->CreateMultiViewDepthStencilSurface(w, h, depth_stencil_fmt, msaa, 0, TRUE, depth_stencil_surface, nullptr, multiview_layers);
+        ret |= g::d3d_dxvk->CreateMultiViewDepthStencilSurface(w, h, depth_stencil_fmt, msaa, 0, false, depth_stencil_surface, nullptr, multiview_layers);
     } else {
         ret |= dev->CreateRenderTarget(w, h, fmt, msaa, 0, false, surface, nullptr);
-        ret |= dev->CreateDepthStencilSurface(w, h, depth_stencil_fmt, msaa, 0, TRUE, depth_stencil_surface, nullptr);
+        ret |= dev->CreateDepthStencilSurface(w, h, depth_stencil_fmt, msaa, 0, false, depth_stencil_surface, nullptr);
     }
     if (FAILED(ret)) {
         dbg("D3D initialization failed: CreateRenderTarget");
