@@ -3,11 +3,11 @@ const version = @import("build.zig.zon").version;
 const zcc = @import("compile_commands");
 
 const OPENRBRTriples_VERSION = .{
-    .openRBRTriples_Major = "0",
-    .openRBRTriples_Minor = "4",
+    .openRBRTriples_Major = "1",
+    .openRBRTriples_Minor = "0",
     .openRBRTriples_Patch = "0",
     .openRBRTriples_Tweak = "0",
-    .openRBRTriples_TweakStr = "-dev",
+    .openRBRTriples_TweakStr = "-beta1",
 };
 
 pub fn build(b: *std.Build) void {
