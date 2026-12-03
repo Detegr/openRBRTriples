@@ -242,15 +242,12 @@ namespace rbr {
         g::projection_matrix[rt] = glm::frustumLH_ZO(l, r, b, t, znear, 10000.0f);
     }
 
-    // Read camera FoV from the currently selected RBR camera and rebuild the projection matrices.
-    float* update_current_camera_fov(uintptr_t p)
+    static void update_projections(uintptr_t p)
     {
-        float* original_fov_ptr;
-        float* current_fov_ptr = reinterpret_cast<float*>(p + 0x70 + 0x2c0);
+        const float* original_fov_ptr;
         float* z_near_ptr = reinterpret_cast<float*>(p + 0x70 + 0x290);
 
-        // The 3 cameras (bumper, bonnet, internal) whose FoV can be set via Pacenote plugin
-        // The FoV is read from these values by the game, and written into `current_fov_ptr` in memory
+        // Pacenote can set the FoV of the bumper, bonnet and internal cameras.
         switch (*g::camera_type_ptr) {
             case 3:
                 original_fov_ptr = reinterpret_cast<float*>(get_camera_info_ptr() + 0x348);
@@ -265,11 +262,11 @@ namespace rbr {
                 break;
 
             default:
-                original_fov_ptr = current_fov_ptr;
+                original_fov_ptr = reinterpret_cast<const float*>(p + 0x70 + 0x2c0);
         }
 
         if (*original_fov_ptr == 0.0) {
-            return original_fov_ptr;
+            return;
         }
 
         // Z-near at 0 breaks Z-buffer (and does not make sense anyway), so force it non-zero
@@ -289,8 +286,6 @@ namespace rbr {
         for (size_t i = 0; i < g::cfg.cameras.size(); ++i) {
             rebuild_projection(static_cast<RenderTarget>(i), *z_near_ptr);
         }
-
-        return original_fov_ptr;
     }
 
     static void write_bytes(uint8_t* address, uint8_t* data, int length)
@@ -369,8 +364,8 @@ namespace rbr {
                 }
             }
 
-            g::current_fov_ptr = update_current_camera_fov(ptr);
-            if (g::current_fov_ptr && g::game_mode == GameMode::Driving) {
+            update_projections(ptr);
+            if (g::game_mode == GameMode::Driving) {
                 ui::draw();
                 ui::tick();
             }

@@ -16,7 +16,6 @@ namespace g {
     M4 projection_matrix[3];
     bool reverse_z;
     IDirect3DSwapChain9* swapchain;
-    float* current_fov_ptr;
     uint32_t base_shader_data_end_register;
 
     namespace hooks {

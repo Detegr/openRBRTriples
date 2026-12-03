@@ -59,9 +59,6 @@ namespace g {
     // Swapchain used to render all windows into one
     extern IDirect3DSwapChain9* swapchain;
 
-    // Pointer to the current FoV (in degrees), might be null
-    extern float* current_fov_ptr;
-
     // The register after which we can supply extra data to the vertex shaders
     extern uint32_t base_shader_data_end_register;
 
