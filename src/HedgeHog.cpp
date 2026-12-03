@@ -32,13 +32,15 @@ namespace hedgehog {
     const PlaneSet& make_world_planes(CHH_CameraFreeFly* cam, const M4& m)
     {
         constexpr Plane inside { 0.0f, 0.0f, 0.0f, 1.0f };
+        const auto far_z = cam->far_z;
+        const auto has_far = std::isfinite(far_z) && far_z > 0.0f;
 
         Plane* p = cam->view_planes.set.planes;
         p[0] = plane_from_rows(m, 0, +1.0f); // left
         p[1] = plane_from_rows(m, 0, -1.0f); // right
         p[2] = plane_from_rows(m, 1, -1.0f); // top
         p[3] = plane_from_rows(m, 1, +1.0f); // bottom
-        p[4] = inside; // far
+        p[4] = has_far ? Plane { 0.0f, 0.0f, 0.0f, far_z } - glm::row(m, 3) : inside; // far
         p[5] = glm::row(m, 2); // near
 
         cam->vtbl->to_world_space(cam);
