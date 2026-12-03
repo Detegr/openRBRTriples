@@ -350,14 +350,8 @@ namespace rbr {
             g::stage_id_ptr = reinterpret_cast<uint32_t*>(game_mode_ext_2 + 0x20);
         }
 
-        if (g::previous_game_mode != g::game_mode && (g::game_mode == GameMode::PreStage || g::game_mode == GameMode::Pause)) {
+        if (g::previous_game_mode != g::game_mode && g::game_mode == GameMode::PreStage) {
             g::cfg.horizon_adjustment = std::nullopt;
-        }
-
-        bool camera_changed = false;
-        if (g::current_camera_id != *g::camera_type_ptr) {
-            g::current_camera_id = *g::camera_type_ptr;
-            camera_changed = true;
         }
 
         if (g::current_stage_id != *g::stage_id_ptr) {
@@ -367,14 +361,18 @@ namespace rbr {
 
         auto should_draw = *reinterpret_cast<uint32_t*>(ptr + 0x720) == 0;
         if (should_draw && (g::game_mode == GameMode::MainMenu || g::game_mode == GameMode::Driving || g::game_mode == GameMode::Replay || g::game_mode == GameMode::Pause || g::game_mode == GameMode::PreStage)) {
+            if (g::game_mode == GameMode::Driving && g::car_id_ptr) {
+                const auto camera_id = *g::camera_type_ptr;
+                if (!g::cfg.horizon_adjustment.has_value() || g::current_camera_id != camera_id) {
+                    g::cfg.horizon_adjustment = Config::load_horizon_adjustment(*g::car_id_ptr, camera_id);
+                    g::current_camera_id = camera_id;
+                }
+            }
+
             g::current_fov_ptr = update_current_camera_fov(ptr);
             if (g::current_fov_ptr && g::game_mode == GameMode::Driving) {
                 ui::draw();
                 ui::tick();
-            }
-
-            if (g::game_mode == GameMode::Driving && g::car_id_ptr && (!g::cfg.horizon_adjustment.has_value() || camera_changed)) {
-                g::cfg.horizon_adjustment = Config::load_horizon_adjustment(*g::car_id_ptr, g::current_camera_id);
             }
         }
 
