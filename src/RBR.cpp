@@ -234,8 +234,8 @@ namespace rbr {
         b += db;
         t += db;
 
-        // Pitch adjustment (horizon)
-        const auto yoffs = znear * g::cfg.horizon_adjustment.value_or(0.0f);
+        // Scale the horizon offset with the frustum height so it shifts every screen equally.
+        const auto yoffs = znear * g::cfg.horizon_adjustment.value_or(0.0f) * (E / d_perp);
         b += yoffs;
         t += yoffs;
 
