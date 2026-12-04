@@ -1,6 +1,6 @@
 .{
     .name = .openRBRTriples,
-    .version = "0.0.0", // This is not a Zig package
+    .version = "1.0.0-beta2",
     .paths = .{"src"},
     .dependencies = .{
         .compile_commands = .{

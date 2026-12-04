@@ -1,5 +1,5 @@
-#define VERSION @openRBRTriples_Major@,@openRBRTriples_Minor@,@openRBRTriples_Patch@,@openRBRTriples_Tweak@
-#define VERSION_STR "@openRBRTriples_Major@.@openRBRTriples_Minor@.@openRBRTriples_Patch@@openRBRTriples_TweakStr@\0"
+#define VERSION @openRBRTriples_WindowsVersion@
+#define VERSION_STR "@openRBRTriples_Version@\0"
 
 #include <windows.h>
 

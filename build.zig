@@ -2,14 +2,6 @@ const std = @import("std");
 const version = @import("build.zig.zon").version;
 const zcc = @import("compile_commands");
 
-const OPENRBRTriples_VERSION = .{
-    .openRBRTriples_Major = "1",
-    .openRBRTriples_Minor = "0",
-    .openRBRTriples_Patch = "0",
-    .openRBRTriples_Tweak = "0",
-    .openRBRTriples_TweakStr = "-beta1",
-};
-
 pub fn build(b: *std.Build) void {
     const supported_targets = &.{
         std.Target.Query{ .cpu_arch = .x86, .os_tag = .windows, .abi = .gnu },
@@ -82,12 +74,13 @@ pub fn build(b: *std.Build) void {
         .root_module = mod,
     });
 
+    const semver = comptime std.SemanticVersion.parse(version) catch @compileError("build.zig.zon must specify a semantic version");
     const versionHeader = b.addConfigHeader(
         .{
             .style = .{ .cmake = b.path("src/Version.hpp.in") },
             .include_path = "Version.hpp",
         },
-        OPENRBRTriples_VERSION,
+        .{ .openRBRTriples_Version = version },
     );
 
     const resourceFile = b.addConfigHeader(
@@ -95,7 +88,10 @@ pub fn build(b: *std.Build) void {
             .style = .{ .cmake = b.path("src/Version.rc.in") },
             .include_path = "Version.rc",
         },
-        OPENRBRTriples_VERSION,
+        .{
+            .openRBRTriples_Version = version,
+            .openRBRTriples_WindowsVersion = b.fmt("{d},{d},{d},0", .{ semver.major, semver.minor, semver.patch }),
+        },
     );
 
     mod.addConfigHeader(versionHeader);
