@@ -26,6 +26,7 @@ enum ApiOperations : uint64_t {
     NOTIFY_VERTEX_SHADER = 0x1,
     GET_VIEW_INFO = 0x2,
     SET_REVERSE_Z = 0x40,
+    SET_OVERLAY_CALLBACK = 0x80,
 };
 
 // One view rendered by the current draw
@@ -90,10 +91,15 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
         return 0;
     }
 
+    if (ops == SET_OVERLAY_CALLBACK) {
+        g::overlay_callback = reinterpret_cast<OverlayCallbackFn>(value);
+        return 0;
+    }
+
     dbg(std::format("Exec: {} {}", (uint64_t)ops, value));
 
     if (ops == API_VERSION) {
-        return 4;
+        return 5;
     }
 
     if (ops & NOTIFY_VERTEX_SHADER) {

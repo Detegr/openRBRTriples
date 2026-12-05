@@ -1,5 +1,6 @@
 #pragma once
 
+#include "API.hpp"
 #include "Config.hpp"
 #include "D3D.hpp"
 #include "Hook.hpp"
@@ -61,6 +62,9 @@ namespace g {
 
     // The register after which we can supply extra data to the vertex shaders
     extern uint32_t base_shader_data_end_register;
+
+    // Callback function set by RBRHUD for drawing the overlay objects on a wide surface
+    extern OverlayCallbackFn overlay_callback;
 
     // Hooks to DirectX and RBR functions
     namespace hooks {

@@ -76,7 +76,7 @@ namespace dx {
             // These are the base game shaders for RBR that need
             // to be patched with the triples projection.
             g::base_game_shaders.push_back(*ppShader);
-        } 
+        }
 
         // Determine shader bytecode length. Valid shaders end at double word with value 65535.
         const DWORD* pp;
@@ -152,7 +152,6 @@ namespace dx {
         return g::hooks::set_vertex_shader.call(This, shader);
     }
 
-
     void set_render_target(RenderTarget tgt, bool clear)
     {
         const auto& surface = g::surfaces[tgt];
@@ -198,10 +197,12 @@ namespace dx {
         D3DSURFACE_DESC desc;
         tex->GetLevelDesc(0, &desc);
 
-        struct Vertex { float x, y, z, rhw, u, v; };
+        struct Vertex {
+            float x, y, z, rhw, u, v;
+        };
         const float l = dst.left - 0.5f, t = dst.top - 0.5f;
         const float r = dst.right - 0.5f, b = dst.bottom - 0.5f;
-        const float u0 = float(src.left) / desc.Width,  v0 = float(src.top) / desc.Height;
+        const float u0 = float(src.left) / desc.Width, v0 = float(src.top) / desc.Height;
         const float u1 = float(src.right) / desc.Width, v1 = float(src.bottom) / desc.Height;
         const Vertex quad[4] = {
             { l, t, 0.0f, 1.0f, u0, v0 },
@@ -212,8 +213,23 @@ namespace dx {
 
         IDirect3DStateBlock9* sb = nullptr;
         IDirect3DSurface9* old_rt = nullptr;
-        g::d3d_dev->CreateStateBlock(D3DSBT_ALL, &sb);
-        g::d3d_dev->GetRenderTarget(0, &old_rt);
+        IDirect3DSurface9* old_depth = nullptr;
+
+        if (g::d3d_dev->CreateStateBlock(D3DSBT_ALL, &sb) != D3D_OK) {
+            dbg("render_overlay: Could not create state block");
+            return;
+        }
+
+        if (g::d3d_dev->GetRenderTarget(0, &old_rt) != D3D_OK) {
+            dbg("render_ui_texture: could not get render target");
+            return;
+        }
+
+        if (g::d3d_dev->GetDepthStencilSurface(&old_depth) != D3D_OK) {
+            dbg("render_ui_texture: Could not get depth stencil surface");
+            old_rt->Release();
+            return;
+        }
 
         g::d3d_dev->SetRenderTarget(0, surface);
         g::d3d_dev->SetVertexShader(nullptr);
@@ -246,8 +262,88 @@ namespace dx {
 
         g::d3d_dev->SetRenderTarget(0, old_rt);
         old_rt->Release();
+
+        g::d3d_dev->SetDepthStencilSurface(old_depth);
+        old_depth->Release();
+
         sb->Apply();
         sb->Release();
+    }
+
+    static void render_overlay(IDirect3DSurface9* back_buffer, const RECT* screens)
+    {
+        if (!g::overlay_callback) {
+            return;
+        }
+
+        D3DSURFACE_DESC desc;
+        D3DVIEWPORT9 old_viewport;
+        IDirect3DSurface9* old_rt;
+        IDirect3DSurface9* old_depth;
+        IDirect3DStateBlock9* sb;
+
+        if (back_buffer->GetDesc(&desc) != D3D_OK) {
+            dbg("render_overlay: Could not get back buffer descriptor");
+            return;
+        }
+
+        if (g::d3d_dev->GetViewport(&old_viewport) != D3D_OK) {
+            dbg("render_overlay: Could not get viewport");
+            return;
+        }
+
+        if (g::d3d_dev->CreateStateBlock(D3DSBT_ALL, &sb) != D3D_OK) {
+            dbg("render_overlay: Could not create state block");
+            return;
+        }
+
+        if (g::d3d_dev->GetRenderTarget(0, &old_rt) != D3D_OK) {
+            dbg("render_overlay: Could not get render target");
+            sb->Release();
+            return;
+        }
+
+        if (g::d3d_dev->GetDepthStencilSurface(&old_depth) != D3D_OK) {
+            dbg("render_overlay: Could not get depth stencil surface");
+            sb->Release();
+            return;
+        }
+
+        g::d3d_dev->SetDepthStencilSurface(nullptr);
+
+        const D3DVIEWPORT9 viewport = { 0, 0, desc.Width, desc.Height, 0.0f, 1.0f };
+        auto hr = g::d3d_dev->SetRenderTarget(0, back_buffer);
+        hr |= g::d3d_dev->SetViewport(&viewport);
+        hr |= g::d3d_dev->BeginScene();
+
+        if (hr == D3D_OK) {
+            OverlayFrame frame = {
+                .device = g::d3d_dev,
+                .window = g::main_window,
+                .width = desc.Width,
+                .height = desc.Height,
+                .screens = { screens[0], screens[1], screens[2] },
+            };
+
+            g::d3d_dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+            g::d3d_dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+            g::d3d_dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+
+            g::overlay_callback(&frame);
+
+            g::d3d_dev->EndScene();
+        }
+
+        g::d3d_dev->SetRenderTarget(0, old_rt);
+        old_rt->Release();
+
+        g::d3d_dev->SetDepthStencilSurface(old_depth);
+        old_depth->Release();
+
+        sb->Apply();
+        sb->Release();
+
+        g::d3d_dev->SetViewport(&old_viewport);
     }
 
     HRESULT __stdcall Present(IDirect3DDevice9* This, const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const RGNDATA* pDirtyRegion)
@@ -257,6 +353,7 @@ namespace dx {
             return 0;
         }
 
+        RECT screens[3] = { };
         RECT primary_src;
         RECT primary_dst;
 
@@ -286,10 +383,12 @@ namespace dx {
             }
 
             RECT dst = { static_cast<LONG>(dstx), c->y(), static_cast<LONG>(dstx + c->w()), c->y() + c->h() };
+            screens[i] = dst;
             if (i == Primary) {
                 primary_src = src;
                 primary_dst = dst;
             }
+
             if (is_using_multiview_rendering()) {
                 if (const auto ret = g::d3d_dxvk->CopySurfaceLayer(std::get<0>(g::surfaces[Primary]), &src, back_buffer, &dst, multiview_layer(static_cast<RenderTarget>(i))); ret != D3D_OK) {
                     dbg(std::format("CopySurfaceLayer #{} failed: {}", i, ret));
@@ -311,6 +410,7 @@ namespace dx {
         }
 
         render_ui_texture(back_buffer, primary_src, primary_dst);
+        render_overlay(back_buffer, screens);
         ui::present(back_buffer);
 
         back_buffer->Release();
@@ -510,7 +610,7 @@ namespace dx {
         }
         *ppReturnedDeviceInterface = dev;
 
-        RECT rect = {};
+        RECT rect = { };
         GetWindowRect(hFocusWindow, &rect);
 
         auto devvtbl = get_vtable<IDirect3DDevice9Vtbl>(dev);

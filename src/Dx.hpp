@@ -19,8 +19,6 @@ namespace dx {
     bool add_vertex_shader(IDirect3DVertexShader9* shader);
     void set_render_target(RenderTarget tgt, bool clear = true);
     M4 get_rotation_matrix(RenderTarget tgt);
-
-    // Projection the screen is rendered with: g::projection_matrix, with depth reversed when g::reverse_z is set
     M4 get_render_projection(RenderTarget tgt);
 
     // Hooked functions

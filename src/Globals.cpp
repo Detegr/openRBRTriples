@@ -17,6 +17,7 @@ namespace g {
     bool reverse_z;
     IDirect3DSwapChain9* swapchain;
     uint32_t base_shader_data_end_register;
+    OverlayCallbackFn overlay_callback = nullptr;
 
     namespace hooks {
         // DirectX functions
