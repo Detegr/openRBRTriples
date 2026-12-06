@@ -24,34 +24,34 @@ namespace hedgehog {
         return world->cameras_begin[world->active_camera];
     }
 
-    Plane plane_from_rows(const M4& m, int row, float sign)
+    static const PlaneSet& make_world_planes(CHH_CameraFreeFly* cam, RenderTarget screen)
     {
-        return glm::row(m, 3) + sign * glm::row(m, row);
-    }
+        const auto projection = dx::get_render_projection(screen);
+        const auto w = glm::row(projection, 3);
+        const auto x = glm::row(projection, 0);
+        const auto y = glm::row(projection, 1);
+        const auto z = glm::row(projection, 2);
+        const auto w_minus_z = w - z;
+        const auto reverse_z = z.w > 0.0f;
 
-    // Writes the view planes of one screen (clip = proj * rot) and lets HedgeHog
-    // convert them to world space
-    const PlaneSet& make_world_planes(CHH_CameraFreeFly* cam, const M4& m)
-    {
-        constexpr Plane inside { 0.0f, 0.0f, 0.0f, 1.0f };
-        const auto far_z = cam->far_z;
-        const auto has_far = std::isfinite(far_z) && far_z > 0.0f;
-
-        Plane* p = cam->view_planes.set.planes;
-        p[0] = plane_from_rows(m, 0, +1.0f); // left
-        p[1] = plane_from_rows(m, 0, -1.0f); // right
-        p[2] = plane_from_rows(m, 1, -1.0f); // top
-        p[3] = plane_from_rows(m, 1, +1.0f); // bottom
-        p[4] = has_far ? Plane { 0.0f, 0.0f, 0.0f, far_z } - glm::row(m, 3) : inside; // far
-        p[5] = glm::row(m, 2); // near
+        // Find the clip planes before rotating them so rounding doesn't shift the far plane.
+        const auto rotation = glm::transpose(dx::get_rotation_matrix(screen));
+        auto& planes = cam->view_planes.set;
+        planes = { {
+            w + x, w - x, w - y, w + y,
+            reverse_z ? z : w_minus_z,
+            reverse_z ? w_minus_z : z,
+        } };
+        for (auto& plane : planes.planes) {
+            const auto normal_length = glm::length(glm::vec3(plane));
+            if (normal_length > 0.0f) {
+                plane /= normal_length;
+            }
+            plane = rotation * plane;
+        }
 
         cam->vtbl->to_world_space(cam);
         return cam->world_planes.set;
-    }
-
-    M4 clip_matrix(RenderTarget screen)
-    {
-        return g::projection_matrix[screen] * dx::get_rotation_matrix(screen);
     }
 
     static BoxTestResult box_test(const BoundingBox* box, const PlaneSet* set)
@@ -138,7 +138,7 @@ namespace hedgehog {
 
         auto* world = static_cast<CHH_World*>(p);
         if (auto cam = get_cull_camera(world); cam) {
-            make_world_planes(cam, clip_matrix(g::current_render_target.value_or(RenderTarget::Primary)));
+            make_world_planes(cam, g::current_render_target.value_or(RenderTarget::Primary));
             world->visibility_manager->data->main_view_planes = cam->world_planes;
             g::cull(world->visibility_manager, 0);
         }
@@ -153,7 +153,7 @@ namespace hedgehog {
 
             PlaneSet sets[std::size(dx::screen_targets)];
             for (size_t s = 0; s < views.size(); ++s)
-                sets[s] = make_world_planes(cam, clip_matrix(views[s]));
+                sets[s] = make_world_planes(cam, views[s]);
 
             cull_union(world->visibility_manager, sets, static_cast<int>(views.size()));
         }
