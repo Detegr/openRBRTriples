@@ -50,7 +50,6 @@ namespace g {
     // Current render target, if any
     extern std::optional<RenderTarget> current_render_target;
 
-
     // Custom projection matrix used by the plugin
     extern M4 projection_matrix[3];
 

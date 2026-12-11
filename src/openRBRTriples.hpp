@@ -9,11 +9,11 @@ class openRBRTriples : public IPlugin {
 
 public:
     openRBRTriples(IRBRGame* g);
-    ~openRBRTriples(void) {}
-    virtual void _placeholder() override {}
+    ~openRBRTriples(void) { }
+    virtual void _placeholder() override { }
     virtual const char* GetName(void) override { return "openRBRTriples"; }
     virtual void DrawFrontEndPage(void) override;
-    virtual void DrawResultsUI(void) override {};
+    virtual void DrawResultsUI(void) override { };
     virtual void HandleFrontEndEvents(char txtKeyboard, bool bUp, bool bDown, bool bLeft, bool bRight, bool bSelect) override;
     virtual void TickFrontEndPage(float fTimeDelta) override { }
     virtual void StageStarted(int iMap, const char* ptxtPlayerName, bool bWasFalseStart) override { }

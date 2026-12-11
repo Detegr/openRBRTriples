@@ -38,7 +38,10 @@ namespace hedgehog {
         const auto rotation = glm::transpose(dx::get_rotation_matrix(screen));
         auto& planes = cam->view_planes.set;
         planes = { {
-            w + x, w - x, w - y, w + y,
+            w + x,
+            w - x,
+            w - y,
+            w + y,
             reverse_z ? z : w_minus_z,
             reverse_z ? w_minus_z : z,
         } };

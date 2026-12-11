@@ -2,8 +2,8 @@
 
 namespace hedgehog {
 
-#include <cstdint>
 #include "Util.hpp"
+#include <cstdint>
 
     void cull_current_screen(void* p);
     void cull_all_screens(void* p);

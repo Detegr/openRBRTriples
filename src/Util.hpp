@@ -53,19 +53,24 @@ constexpr M4 m4_from_shader_constant_ptr(const float* p)
     return M4(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[14], p[15]);
 }
 
-template<typename T>
-auto enumerate(T& container) {
+template <typename T>
+auto enumerate(T& container)
+{
     struct iterator {
         size_t i;
         decltype(std::begin(container)) it;
         bool operator!=(const iterator& o) const { return it != o.it; }
-        void operator++() { ++i; ++it; }
+        void operator++()
+        {
+            ++i;
+            ++it;
+        }
         auto operator*() const { return std::tie(i, *it); }
     };
     struct wrapper {
         T& c;
-        auto begin() { return iterator{0, std::begin(c)}; }
-        auto end() { return iterator{0, std::end(c)}; }
+        auto begin() { return iterator { 0, std::begin(c) }; }
+        auto end() { return iterator { 0, std::end(c) }; }
     };
-    return wrapper{container};
+    return wrapper { container };
 }

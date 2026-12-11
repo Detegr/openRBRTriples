@@ -1,7 +1,7 @@
+#include "RBR.hpp"
 #include "Dx.hpp"
 #include "Globals.hpp"
 #include "HedgeHog.hpp"
-#include "RBR.hpp"
 #include "UI.hpp"
 #include "Util.hpp"
 

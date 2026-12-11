@@ -15,7 +15,7 @@ auto id(const T& txt) -> auto
 }
 
 LicenseMenu::LicenseMenu()
-    : Menu("openRBRTriples licenses", {})
+    : Menu("openRBRTriples licenses", { })
     , menuScroll(0)
 {
     for (const auto& row : g::license_information) {

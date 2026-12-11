@@ -125,7 +125,7 @@ struct Config {
         if (!f.good()) {
             return false;
         }
-        auto cams = toml::table {};
+        auto cams = toml::table { };
         for (const auto& [i, cam_opt] : enumerate(cameras)) {
             if (cam_opt.has_value()) {
                 const auto cam = *cam_opt;
@@ -197,14 +197,14 @@ struct Config {
                                             { "h", extent[3] },
                                         } },
                         } },
-            { "screen_setup", toml::table {} },
+            { "screen_setup", toml::table { } },
         };
     }
 
     static Config from_toml(const std::filesystem::path& path, glm::ivec4 defaultExtent)
     {
         toml::table parsed;
-        auto cfg = Config {};
+        auto cfg = Config { };
 
         const bool file_exists = std::filesystem::exists(path);
         if (!file_exists) {
@@ -264,7 +264,8 @@ struct Config {
             .monitor_width = screen_setup["monitor_width"].value_or(597.0),
             .eye_distance = screen_setup["eye_distance"].value_or(600.0),
             .side_angle = screen_setup["side_angle"].value_or(45.0),
-        }.clamped();
+        }
+                               .clamped();
 
         if (cfg.cameras.empty()) {
             cfg.cameras.emplace_back(CameraConfig {
