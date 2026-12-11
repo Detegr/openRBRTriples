@@ -6,6 +6,7 @@
 #include "Util.hpp"
 
 #include <numeric>
+#include <optional>
 #include <ranges>
 
 // Compilation unit global variables
@@ -133,6 +134,14 @@ namespace rbr {
         return (camera >= 3) && (camera <= 6);
     }
 
+    static bool is_using_cfh_camera()
+    {
+        if (!g::camera_type_ptr) {
+            return false;
+        }
+        return *g::camera_type_ptr == 13;
+    }
+
     uint32_t get_current_stage_id()
     {
         return g::current_stage_id;
@@ -158,7 +167,7 @@ namespace rbr {
         }
     }
 
-    static void rebuild_projection(RenderTarget rt, float znear)
+    static void rebuild_projection(RenderTarget rt, float znear, std::optional<double> eye_distance_override)
     {
         // Builds the projection of one screen from the screen setup and the per-screen adjustments.
 
@@ -170,7 +179,7 @@ namespace rbr {
         const auto& primary = *g::cfg.cameras[Primary];
 
         const auto& setup = g::cfg.screen_setup;
-        const float E = static_cast<float>(setup.eye_distance);
+        const float E = static_cast<float>(eye_distance_override.value_or(setup.eye_distance));
         const float W = static_cast<float>(setup.monitor_width);
         const float H = W * static_cast<float>(primary.h()) / static_cast<float>(primary.w());
 
@@ -244,6 +253,7 @@ namespace rbr {
 
     static void update_projections(uintptr_t p)
     {
+        const auto* render_fov_ptr = reinterpret_cast<const float*>(p + 0x70 + 0x2c0);
         const float* original_fov_ptr;
         float* z_near_ptr = reinterpret_cast<float*>(p + 0x70 + 0x290);
 
@@ -262,10 +272,11 @@ namespace rbr {
                 break;
 
             default:
-                original_fov_ptr = reinterpret_cast<const float*>(p + 0x70 + 0x2c0);
+                original_fov_ptr = render_fov_ptr;
         }
 
-        if (*original_fov_ptr == 0.0) {
+        const bool pre_stage = g::game_mode == GameMode::PreStage;
+        if (!pre_stage && *original_fov_ptr == 0.0f) {
             return;
         }
 
@@ -282,9 +293,20 @@ namespace rbr {
             }
         }
 
+        std::optional<double> eye_distance_override;
+        if (pre_stage || is_using_cfh_camera()) {
+            // Use the game camera's FoV as a minimum
+            const auto& primary = *g::cfg.cameras[Primary];
+            const auto& setup = g::cfg.screen_setup;
+            const double aspect = static_cast<double>(primary.w()) / primary.h();
+            const auto vertical_fov = glm::radians(*render_fov_ptr / (4.0f / 3.0f));
+            const auto camera_setup = ScreenSetup::from_fov(setup.monitor_width, aspect, vertical_fov);
+            eye_distance_override = std::min(setup.eye_distance, camera_setup.eye_distance);
+        }
+
         // Rebuilt every frame so that all adjustments apply immediately
         for (size_t i = 0; i < g::cfg.cameras.size(); ++i) {
-            rebuild_projection(static_cast<RenderTarget>(i), *z_near_ptr);
+            rebuild_projection(static_cast<RenderTarget>(i), *z_near_ptr, eye_distance_override);
         }
     }
 
