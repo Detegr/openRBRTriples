@@ -18,6 +18,7 @@ namespace rbr {
         End = 9,
         PreStage = 10,
         Starting = 12,
+        AfterLoad = 13,
     };
 
     uintptr_t get_address(uintptr_t target);

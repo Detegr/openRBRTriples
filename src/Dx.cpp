@@ -356,6 +356,8 @@ namespace dx {
         RECT screens[3] = { };
         RECT primary_src;
         RECT primary_dst;
+        const auto game_mode = rbr::get_game_mode();
+        const bool loading = game_mode == GameMode::Loading || game_mode == GameMode::Blackout || game_mode == GameMode::Starting || game_mode == GameMode::AfterLoad;
 
         for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
             if (!c.has_value()) {
@@ -387,6 +389,8 @@ namespace dx {
             if (i == Primary) {
                 primary_src = src;
                 primary_dst = dst;
+            } else if (loading) {
+                continue;
             }
 
             if (is_using_multiview_rendering()) {
@@ -395,7 +399,7 @@ namespace dx {
                 }
             } else if (const auto ret = g::d3d_dev->StretchRect(std::get<0>(g::surfaces[i]), &src, back_buffer, &dst, D3DTEXF_NONE); ret != D3D_OK) {
                 dbg(std::format("StretchRect #{} failed: {}", i, ret));
-                if (rbr::get_game_mode() == GameMode::Starting) {
+                if (game_mode == GameMode::Starting) {
                     std::string screen_name;
                     switch (i) {
                         case Primary: screen_name = "middle"; break;
@@ -412,6 +416,26 @@ namespace dx {
         render_ui_texture(back_buffer, primary_src, primary_dst);
         render_overlay(back_buffer, screens);
         ui::present(back_buffer);
+
+        if (loading) {
+            // Fill the side screens with black while loading
+            D3DSURFACE_DESC desc;
+            if (back_buffer->GetDesc(&desc) == D3D_OK) {
+                const auto width = static_cast<LONG>(desc.Width);
+                const auto height = static_cast<LONG>(desc.Height);
+                const RECT sides[] = {
+                    { 0, 0, primary_dst.left, height },
+                    { primary_dst.right, 0, width, height },
+                };
+                for (const auto& side : sides) {
+                    if (side.left < side.right && g::d3d_dev->ColorFill(back_buffer, &side, D3DCOLOR_XRGB(0, 0, 0)) != D3D_OK) {
+                        dbg("Could not blank side screen during loading");
+                    }
+                }
+            } else {
+                dbg("Could not get back buffer descriptor during loading");
+            }
+        }
 
         back_buffer->Release();
 
