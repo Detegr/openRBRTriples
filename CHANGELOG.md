@@ -1,3 +1,12 @@
+## 1.0.0
+
+- Support multiview rendering with the supplied DXVK version(s) 2.4.1 and 3.2
+- Rework the triple screen setup to use physical measurements
+- Fix object culling. Objects should no longer pop out of the peripheral view,
+ever.
+- Allow new versions of RBRHUD to draw over any screen. This allows to place
+the HUD elements more freely.
+
 ## 0.3.2
 
 - Fix incompatibility with RBRHUD plugin that caused the car interior to be
