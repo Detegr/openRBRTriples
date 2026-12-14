@@ -231,6 +231,7 @@ namespace dx {
             return;
         }
 
+        g::d3d_dev->SetDepthStencilSurface(nullptr);
         g::d3d_dev->SetRenderTarget(0, surface);
         g::d3d_dev->SetVertexShader(nullptr);
         g::d3d_dev->SetPixelShader(nullptr);
