@@ -1,3 +1,8 @@
+## 1.0.1
+
+- Fix DXVK 2.4.1 not drawing menus
+- Fix anti-aliasing not working in DXVK 3.2
+
 ## 1.0.0
 
 - Support multiview rendering with the supplied DXVK version(s) 2.4.1 and 3.2

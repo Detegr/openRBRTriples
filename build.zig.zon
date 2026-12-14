@@ -1,6 +1,6 @@
 .{
     .name = .openRBRTriples,
-    .version = "1.0.0",
+    .version = "1.0.1",
     .paths = .{"src"},
     .dependencies = .{
         .compile_commands = .{

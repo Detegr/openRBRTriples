@@ -5,8 +5,12 @@
 #include "Util.hpp"
 #include "Version.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <fstream>
 #include <gtx/matrix_decompose.hpp>
 #include <ranges>
+#include <sstream>
 
 using MultiViewPatchFn = int (*)(uint32_t*, uint32_t, uint32_t*, uint32_t*, uint32_t, uint32_t, int8_t);
 using MultiViewOptimizeFn = int (*)(uint32_t*, uint32_t, uint32_t*, uint32_t*);
@@ -39,6 +43,44 @@ namespace dx {
     }
 
     using rbr::GameMode;
+
+    static int int_or_default(const std::string& value, int def)
+    {
+        try {
+            return std::stoi(value);
+        } catch (const std::exception&) {
+            return def;
+        }
+    }
+
+    struct DxvkConfig {
+        D3DMULTISAMPLE_TYPE msaa;
+        int anisotropy = 0;
+
+        void apply_dxvk_conf()
+        {
+            std::ifstream dxvk_config("dxvk.conf");
+            std::string line;
+            while (std::getline(dxvk_config, line)) {
+                const auto end = std::remove_if(line.begin(), line.end(), [](unsigned char ch) { return std::isspace(ch); });
+                const auto s = std::string(line.begin(), end);
+                if (s.starts_with("d3d9.forceSwapchainMSAA")) {
+                    std::stringstream ss { s };
+                    std::string key, value;
+                    std::getline(ss, key, '=');
+                    std::getline(ss, value);
+                    msaa = static_cast<D3DMULTISAMPLE_TYPE>(std::max(0, int_or_default(value, 0)));
+                }
+                if (s.starts_with("d3d9.samplerAnisotropy")) {
+                    std::stringstream ss { s };
+                    std::string key, value;
+                    std::getline(ss, key, '=');
+                    std::getline(ss, value);
+                    anisotropy = std::max(int_or_default(value, 0), 0);
+                }
+            }
+        }
+    };
 
     LRESULT CALLBACK wndproc(HWND hWindow, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
@@ -655,6 +697,16 @@ namespace dx {
         g::d3d_dev = dev;
         Direct3DCreateExtensions(dev, &g::d3d_dxvk);
 
+        DxvkConfig dxvk_cfg { pPresentationParameters->MultiSampleType };
+        dxvk_cfg.apply_dxvk_conf();
+        D3DCAPS9 caps{};
+        if (dxvk_cfg.anisotropy > 0 && SUCCEEDED(dev->GetDeviceCaps(&caps))) {
+            const auto anisotropy = std::min(static_cast<DWORD>(dxvk_cfg.anisotropy), caps.MaxAnisotropy);
+            for (DWORD sampler = D3DVERTEXTEXTURESAMPLER0; sampler <= D3DVERTEXTEXTURESAMPLER3; ++sampler) {
+                dev->SetSamplerState(sampler, D3DSAMP_MAXANISOTROPY, anisotropy);
+            }
+        }
+
         g::surfaces.resize(g::cfg.cameras.size() + 1);
         auto total_width = 0;
         for (const auto& [i, c] : enumerate(g::cfg.cameras)) {
@@ -662,7 +714,7 @@ namespace dx {
                 continue;
             }
 
-            auto msaa = pPresentationParameters->MultiSampleType;
+            auto msaa = dxvk_cfg.msaa;
             if (g::cfg.aa_center_screen_only && i != RenderTarget::Primary) {
                 msaa = D3DMULTISAMPLE_NONE;
             }
