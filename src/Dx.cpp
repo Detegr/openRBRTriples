@@ -545,10 +545,11 @@ namespace dx {
             return ret;
         }
         if (Vector4fCount == 4) {
+            const auto target = rbr::is_rendering() ? g::current_render_target.value_or(RenderTarget::Primary) : RenderTarget::Primary;
             if (StartRegister == 0) {
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
                 const auto mv = shader::current_projection_matrix_inverse * orig;
-                const auto mvp = glm::transpose(get_render_projection(RenderTarget::Primary) * get_rotation_matrix(RenderTarget::Primary) * mv);
+                const auto mvp = glm::transpose(get_render_projection(target) * get_rotation_matrix(target) * mv);
                 auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, glm::value_ptr(mvp), Vector4fCount);
 
                 if (is_using_multiview_rendering()) {
@@ -563,7 +564,7 @@ namespace dx {
             } else if (StartRegister == 20) {
                 // Sky/fog
                 const auto orig = glm::transpose(m4_from_shader_constant_ptr(pConstantData));
-                const auto m = glm::transpose(get_rotation_matrix(RenderTarget::Primary) * orig);
+                const auto m = glm::transpose(get_rotation_matrix(target) * orig);
                 auto ret = g::hooks::set_vertex_shader_constant_f.call(g::d3d_dev, StartRegister, glm::value_ptr(m), Vector4fCount);
                 if (is_using_multiview_rendering()) {
                     const auto& views = multiview_targets;
