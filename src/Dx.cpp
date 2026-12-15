@@ -17,6 +17,7 @@ using MultiViewOptimizeFn = int (*)(uint32_t*, uint32_t, uint32_t*, uint32_t*);
 
 // Compilation unit global variables
 namespace g {
+    static IDirect3DSurface9* resolved_layer = nullptr;
     static std::vector<std::tuple<IDirect3DSurface9*, IDirect3DSurface9*, IDirect3DTexture9*>> surfaces;
     WNDPROC wndproc;
 
@@ -389,6 +390,24 @@ namespace dx {
         g::d3d_dev->SetViewport(&old_viewport);
     }
 
+    static void draw_surface_to_back_buffer(IDirect3DSurface9* source, const RECT& src, IDirect3DSurface9* back_buffer, const RECT& dst, size_t screen, GameMode game_mode)
+    {
+        if (const auto ret = g::d3d_dev->StretchRect(source, &src, back_buffer, &dst, D3DTEXF_NONE); ret != D3D_OK) {
+            dbg(std::format("StretchRect #{} failed: {}", screen, ret));
+            if (game_mode == GameMode::Starting) {
+                std::string screen_name;
+                switch (screen) {
+                    case Primary: screen_name = "middle"; break;
+                    case Left: screen_name = "left"; break;
+                    case Right: screen_name = "right"; break;
+                    default: screen_name = "unknown"; break;
+                }
+                MessageBoxA(nullptr, std::format("Unable to draw the screens correctly. Please check the validity of openRBRTriples.toml\nThe issue occurred with {} screen", screen_name).c_str(), "Screen configuration error", MB_OK);
+                throw std::runtime_error("Screen configuration error");
+            }
+        }
+    }
+
     HRESULT __stdcall Present(IDirect3DDevice9* This, const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const RGNDATA* pDirtyRegion)
     {
         IDirect3DSurface9* back_buffer;
@@ -437,22 +456,24 @@ namespace dx {
             }
 
             if (is_using_multiview_rendering()) {
-                if (const auto ret = g::d3d_dxvk->CopySurfaceLayer(std::get<0>(g::surfaces[Primary]), &src, back_buffer, &dst, multiview_layer(static_cast<RenderTarget>(i))); ret != D3D_OK) {
-                    dbg(std::format("CopySurfaceLayer #{} failed: {}", i, ret));
-                }
-            } else if (const auto ret = g::d3d_dev->StretchRect(std::get<0>(g::surfaces[i]), &src, back_buffer, &dst, D3DTEXF_NONE); ret != D3D_OK) {
-                dbg(std::format("StretchRect #{} failed: {}", i, ret));
-                if (game_mode == GameMode::Starting) {
-                    std::string screen_name;
-                    switch (i) {
-                        case Primary: screen_name = "middle"; break;
-                        case Left: screen_name = "left"; break;
-                        case Right: screen_name = "right"; break;
-                        default: screen_name = "unknown"; break;
+                const auto layer = multiview_layer(static_cast<RenderTarget>(i));
+                auto multiview = std::get<0>(g::surfaces[Primary]);
+                const auto msaa_enabled = g::resolved_layer != nullptr;
+
+                if (msaa_enabled) {
+                    // Resolve the full MSAA layer before cropping with StretchRect.
+                    if (const auto ret = g::d3d_dxvk->CopySurfaceLayer(multiview, nullptr, g::resolved_layer, nullptr, layer); ret != D3D_OK) {
+                        dbg(std::format("Resolving layer #{} failed: {}", layer, ret));
+                        continue;
                     }
-                    MessageBoxA(nullptr, std::format("Unable to draw the screens correctly. Please check the validity of openRBRTriples.toml\nThe issue occurred with {} screen", screen_name).c_str(), "Screen configuration error", MB_OK);
-                    throw std::runtime_error("Screen configuration error");
+                    draw_surface_to_back_buffer(g::resolved_layer, src, back_buffer, dst, i, game_mode);
+                } else {
+                    if (const auto ret = g::d3d_dxvk->CopySurfaceLayer(multiview, &src, back_buffer, &dst, layer); ret != D3D_OK) {
+                        dbg(std::format("CopySurfaceLayer #{} failed: {}", i, ret));
+                    }
                 }
+            } else {
+                draw_surface_to_back_buffer(std::get<0>(g::surfaces[i]), src, back_buffer, dst, i, game_mode);
             }
         }
 
@@ -734,6 +755,15 @@ namespace dx {
 
             // Calculate total_width for creating a swapchain for a large (combined width) window
             total_width += g::cfg.cameras[i]->w();
+        }
+
+        if (is_using_multiview_rendering() && dxvk_cfg.msaa != D3DMULTISAMPLE_NONE) {
+            ret = dev->CreateRenderTarget(g::cfg.cameras[Primary]->w(), g::cfg.cameras[Primary]->h(),
+                pPresentationParameters->BackBufferFormat, D3DMULTISAMPLE_NONE, 0, false, &g::resolved_layer, nullptr);
+            if (FAILED(ret)) {
+                dbg("D3D initialization failed: multiview resolve surface");
+                return ret;
+            }
         }
 
         auto ui_surface = &std::get<0>(g::surfaces[RenderTarget::UI]);
