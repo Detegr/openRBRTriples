@@ -56,6 +56,10 @@ namespace g {
     // RBRHUD renders the 3D world with a reverse-Z depth buffer, see the SET_REVERSE_Z API operation
     extern bool reverse_z;
 
+    // Sub-pixel offset of the screen projections, in pixels of each screen (x right, y down), set by RBRHUD through
+    // SET_PROJECTION_JITTER for temporal anti-aliasing. Zero when not in use.
+    extern float projection_jitter[2];
+
     // Swapchain used to render all windows into one
     extern IDirect3DSwapChain9* swapchain;
 
