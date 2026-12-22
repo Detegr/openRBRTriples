@@ -15,6 +15,7 @@ namespace g {
     std::optional<RenderTarget> current_render_target;
     M4 projection_matrix[3];
     bool reverse_z;
+    float projection_jitter[2];
     IDirect3DSwapChain9* swapchain;
     uint32_t base_shader_data_end_register;
     OverlayCallbackFn overlay_callback = nullptr;

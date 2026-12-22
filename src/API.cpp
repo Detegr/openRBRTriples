@@ -27,6 +27,7 @@ enum ApiOperations : uint64_t {
     GET_VIEW_INFO = 0x2,
     SET_REVERSE_Z = 0x40,
     SET_OVERLAY_CALLBACK = 0x80,
+    SET_PROJECTION_JITTER = 0x100,
 };
 
 // One view rendered by the current draw
@@ -91,6 +92,16 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
         return 0;
     }
 
+    if (ops == SET_PROJECTION_JITTER) {
+        // Two floats packed into the value: the low 32 bits are the x offset, the high 32 bits the y offset,
+        // in pixels of each screen (x right, y down). Zero turns the jitter off.
+        const auto x = static_cast<uint32_t>(value & 0xFFFFFFFFu);
+        const auto y = static_cast<uint32_t>(value >> 32);
+        memcpy(&g::projection_jitter[0], &x, sizeof(float));
+        memcpy(&g::projection_jitter[1], &y, sizeof(float));
+        return 0;
+    }
+
     if (ops == SET_OVERLAY_CALLBACK) {
         g::overlay_callback = reinterpret_cast<OverlayCallbackFn>(value);
         return 0;
@@ -99,7 +110,7 @@ extern "C" __declspec(dllexport) int64_t openRBRTriples_Exec(ApiOperations ops, 
     dbg(std::format("Exec: {} {}", (uint64_t)ops, value));
 
     if (ops == API_VERSION) {
-        return 5;
+        return 6;
     }
 
     if (ops & NOTIFY_VERTEX_SHADER) {

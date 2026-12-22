@@ -20,6 +20,8 @@ namespace dx {
     void set_render_target(RenderTarget tgt, bool clear = true);
     M4 get_rotation_matrix(RenderTarget tgt);
     M4 get_render_projection(RenderTarget tgt);
+    // The projection of a screen for the game's draws: get_render_projection moved by g::projection_jitter
+    M4 get_draw_projection(RenderTarget tgt);
 
     // Hooked functions
     HRESULT __stdcall CreateVertexShader(IDirect3DDevice9* This, const DWORD* pFunction, IDirect3DVertexShader9** ppShader);
