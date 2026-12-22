@@ -1,3 +1,8 @@
+## 1.0.2
+
+- Support TAA via RBRHUD
+- Fix non-multiview rendering
+
 ## 1.0.1
 
 - Fix DXVK 2.4.1 not drawing menus
