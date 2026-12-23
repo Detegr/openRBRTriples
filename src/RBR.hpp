@@ -35,6 +35,8 @@ namespace rbr {
     uint32_t get_current_stage_id();
 
     bool update_current_horizon_adjustment();
+    bool current_camera_has_car_settings();
+    bool update_current_car_eye_distance();
 
     // Hookable functions
     void __fastcall render(void* p);

@@ -85,6 +85,8 @@ struct Config {
     bool aa_center_screen_only = true;
     bool side_monitors_half_hz = false;
     std::optional<float> horizon_adjustment = std::nullopt;
+    // Eye distance of the current car and camera. If unset, the one in screen_setup is used.
+    std::optional<double> car_eye_distance = std::nullopt;
     bool multiview_rendering = true;
     ScreenSetup screen_setup;
     bool needs_legacy_conversion = false;
@@ -371,6 +373,66 @@ struct Config {
             return personal_ini[camera_name.value()]["openRBRTriples_horizonAdjustment"].as<float>();
         } catch (...) {
             return 0.0f;
+        }
+    }
+
+    // Removes the saved value if eye_distance is not set
+    static bool update_car_eye_distance(uint32_t car_id, uint32_t camera_id, std::optional<double> eye_distance)
+    {
+        auto camera_name = camera_id_to_personal_ini_camera_name(camera_id);
+        if (!camera_name) {
+            return false;
+        }
+
+        auto ini_path = resolve_personal_car_ini_path(car_id).and_then(to_string);
+        if (!ini_path) {
+            return false;
+        }
+
+        try {
+            ini::IniFile personal_ini(ini_path.value());
+            if (eye_distance) {
+                personal_ini[camera_name.value()]["openRBRTriples_eyeDistance"] = *eye_distance;
+            } else {
+                const auto section = personal_ini.find(camera_name.value());
+                if (section == personal_ini.end() || section->second.erase("openRBRTriples_eyeDistance") == 0) {
+                    return true;
+                }
+            }
+            personal_ini.save(ini_path.value());
+        } catch (...) {
+            dbg("Updating car eye distance failed");
+            return false;
+        }
+
+        return true;
+    }
+
+    static std::optional<double> load_car_eye_distance(uint32_t car_id, uint32_t camera_id)
+    {
+        auto camera_name = camera_id_to_personal_ini_camera_name(camera_id);
+        if (!camera_name) {
+            return std::nullopt;
+        }
+
+        auto ini_path = resolve_personal_car_ini_path(car_id).and_then(to_string);
+        if (!ini_path) {
+            return std::nullopt;
+        }
+
+        try {
+            ini::IniFile personal_ini(ini_path.value());
+            const auto section = personal_ini.find(camera_name.value());
+            if (section == personal_ini.end()) {
+                return std::nullopt;
+            }
+            const auto field = section->second.find("openRBRTriples_eyeDistance");
+            if (field == section->second.end()) {
+                return std::nullopt;
+            }
+            return std::max(1.0, field->second.as<double>());
+        } catch (...) {
+            return std::nullopt;
         }
     }
 
