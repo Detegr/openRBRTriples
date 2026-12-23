@@ -25,6 +25,7 @@ namespace ui {
     static bool has_frame = false;
     static ImFontConfig font_cfg;
     static bool horizon_adjustment_changed;
+    static bool car_eye_distance_changed;
 
     void init(HWND wnd, IDirect3DDevice9* device, int width, int height)
     {
@@ -51,6 +52,13 @@ namespace ui {
             dbg("Unable to update current horizon adjustment");
         }
         horizon_adjustment_changed = false;
+        if (car_eye_distance_changed) {
+            if (rbr::update_current_car_eye_distance()) {
+                car_eye_distance_changed = false;
+            } else {
+                dbg("Unable to update current car eye distance");
+            }
+        }
     }
 
     void tick()
@@ -116,26 +124,33 @@ namespace ui {
                     case 4: adjust_angle(Left, forward); break;
                     case 5: adjust_angle(Right, forward); break;
                     case 6:
+                        if (rbr::current_camera_has_car_settings()) {
+                            // Start from the default if the car does not have its own value yet
+                            g::cfg.car_eye_distance = std::max(1.0, g::cfg.car_eye_distance.value_or(g::cfg.screen_setup.eye_distance) + (forward ? 1.0 : -1.0));
+                            car_eye_distance_changed = true;
+                        }
+                        break;
+                    case 7:
                         g::cfg.screen_setup.eye_distance += forward ? 1.0 : -1.0;
                         g::cfg.screen_setup = g::cfg.screen_setup.clamped();
                         break;
-                    case 7:
+                    case 8:
                         g::cfg.screen_setup.monitor_width += forward ? 1.0 : -1.0;
                         g::cfg.screen_setup = g::cfg.screen_setup.clamped();
                         break;
-                    case 8:
+                    case 9:
                         g::cfg.screen_setup.side_angle += forward ? 0.5 : -0.5;
                         g::cfg.screen_setup = g::cfg.screen_setup.clamped();
                         break;
-                    case 9:
+                    case 10:
                         // Horizon adjustment is per-car, start from 0 if unset
                         g::cfg.horizon_adjustment = g::cfg.horizon_adjustment.value_or(0.0f) + (forward ? 0.001f : -0.001f);
                         horizon_adjustment_changed = true;
                         break;
-                    case 10:
+                    case 11:
                         toggle_side_monitor_setting(forward);
                         break;
-                    case 11:
+                    case 12:
                         if (forward) {
                             update_config_files();
                         }
@@ -145,7 +160,12 @@ namespace ui {
                 }
             }
 
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter) && selected_row == 11) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter) && selected_row == 6 && g::cfg.car_eye_distance) {
+                g::cfg.car_eye_distance = std::nullopt;
+                car_eye_distance_changed = true;
+            }
+
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter) && selected_row == 12) {
                 update_config_files();
             }
         }
@@ -205,7 +225,14 @@ namespace ui {
             ImGui::Selectable(std::format("Right angle adjustment {:.1f} deg", disable ? 0.0 : g::cfg.cameras[Right]->angle_adjustment).c_str(), selected_row == row_count++, flags);
         }
 
-        ImGui::Selectable(std::format("Eye distance {:.0f} mm", g::cfg.screen_setup.eye_distance).c_str(), selected_row == row_count++);
+        {
+            const ImGuiSelectableFlags flags = rbr::current_camera_has_car_settings() ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled;
+            const auto text = g::cfg.car_eye_distance
+                ? std::format("Eye distance (car and camera specific) {:.0f} mm, Enter to reset", *g::cfg.car_eye_distance)
+                : std::string("Eye distance (car and camera specific) default");
+            ImGui::Selectable(text.c_str(), selected_row == row_count++, flags);
+        }
+        ImGui::Selectable(std::format("Eye distance (default for all cars) {:.0f} mm", g::cfg.screen_setup.eye_distance).c_str(), selected_row == row_count++);
         ImGui::Selectable(std::format("Monitor width {:.0f} mm", g::cfg.screen_setup.monitor_width).c_str(), selected_row == row_count++);
         ImGui::Selectable(std::format("Side monitor angle {:.1f} deg", g::cfg.screen_setup.side_angle).c_str(), selected_row == row_count++);
 
@@ -213,7 +240,7 @@ namespace ui {
         ImGui::Selectable(std::format("Run side monitors with half FPS: {}", g::cfg.side_monitors_half_hz ? "ON" : "OFF").c_str(), selected_row == row_count++);
 
         {
-            const bool disable = g::cfg == g::saved_cfg && !horizon_adjustment_changed;
+            const bool disable = g::cfg == g::saved_cfg && !horizon_adjustment_changed && !car_eye_distance_changed;
             const ImGuiSelectableFlags flags = disable ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
             ImGui::Selectable("Save current settings", selected_row == row_count++, flags);
         }

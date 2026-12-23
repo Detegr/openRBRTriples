@@ -302,6 +302,9 @@ namespace rbr {
             const auto vertical_fov = glm::radians(*render_fov_ptr / (4.0f / 3.0f));
             const auto camera_setup = ScreenSetup::from_fov(setup.monitor_width, aspect, vertical_fov);
             eye_distance_override = std::min(setup.eye_distance, camera_setup.eye_distance);
+        } else if (g::game_mode != GameMode::MainMenu && *g::camera_type_ptr == g::current_camera_id) {
+            // The car specific value belongs to the camera it was loaded for, not to e.g. replay cameras
+            eye_distance_override = g::cfg.car_eye_distance;
         }
 
         // Rebuilt every frame so that all adjustments apply immediately
@@ -369,11 +372,13 @@ namespace rbr {
 
         if (g::previous_game_mode != g::game_mode && g::game_mode == GameMode::PreStage) {
             g::cfg.horizon_adjustment = std::nullopt;
+            g::cfg.car_eye_distance = std::nullopt;
         }
 
         if (g::current_stage_id != *g::stage_id_ptr) {
             g::current_stage_id = *g::stage_id_ptr;
             g::cfg.horizon_adjustment = std::nullopt;
+            g::cfg.car_eye_distance = std::nullopt;
         }
 
         auto should_draw = *reinterpret_cast<uint32_t*>(ptr + 0x720) == 0;
@@ -382,6 +387,7 @@ namespace rbr {
                 const auto camera_id = *g::camera_type_ptr;
                 if (!g::cfg.horizon_adjustment.has_value() || g::current_camera_id != camera_id) {
                     g::cfg.horizon_adjustment = Config::load_horizon_adjustment(*g::car_id_ptr, camera_id);
+                    g::cfg.car_eye_distance = Config::load_car_eye_distance(*g::car_id_ptr, camera_id);
                     g::current_camera_id = camera_id;
                 }
             }
@@ -403,6 +409,20 @@ namespace rbr {
         }
 
         return Config::insert_or_update_horizon_adjustment(*g::car_id_ptr, *g::camera_type_ptr, g::cfg.horizon_adjustment.value());
+    }
+
+    bool current_camera_has_car_settings()
+    {
+        return g::camera_type_ptr && Config::camera_id_to_personal_ini_camera_name(*g::camera_type_ptr).has_value();
+    }
+
+    bool update_current_car_eye_distance()
+    {
+        if (!g::car_id_ptr || !g::camera_type_ptr) {
+            return false;
+        }
+
+        return Config::update_car_eye_distance(*g::car_id_ptr, *g::camera_type_ptr, g::cfg.car_eye_distance);
     }
 
     // RBR 3D scene draw function is rerouted here

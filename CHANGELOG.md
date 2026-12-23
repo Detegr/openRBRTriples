@@ -1,3 +1,7 @@
+## Unreleased
+
+- Allow setting the eye distance separately for each car and camera
+
 ## 1.0.2
 
 - Support TAA via RBRHUD

@@ -15,6 +15,11 @@ Settings are stored in `Plugins/openRBRTriples.toml`:
 - `[screen.left]`/`[screen.right]` `bezel_x`/`bezel_y`: per-screen bezel
   compensation (mm)
 
+The eye distance can also be set separately for each car and camera from the F6
+menu. It is saved as `openRBRTriples_eyeDistance` in the `_personal.ini` file of
+the car, and overrides the `eye_distance` above. Cars without a value of their
+own use the default.
+
 Most of these can be adjusted live from the in-game menu (F6).
 
 ## License
